@@ -1,6 +1,3 @@
-# ============================================================================
-# Dockerfile for Executor Service (Playbook Execution via Wazuh)
-# ============================================================================
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -12,14 +9,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements and install Python dependencies
-COPY requirements.txt .
+COPY executor-service/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application code
-COPY executor_api/ ./executor_api/
+# Copy application code and data
+COPY executor-service/executor_api/ ./executor_api/
+COPY data/ ./data/
 
-# Create directories
-RUN mkdir -p /app/data /app/logs
+# Create logs directory
+RUN mkdir -p /app/logs
 
 # Expose port
 EXPOSE 8003
