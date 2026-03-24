@@ -1,0 +1,115 @@
+{
+  "version": "1.0.0",
+  "description": "D3FEND to Wazuh Active Response Command Mappings",
+  "technique_commands": {
+    "D3-FWRL": {
+      "name": "Firewall Rule Modification",
+      "command": "firewall-drop600",
+      "description": "Block malicious IP addresses via iptables",
+      "timeout_allowed": true,
+      "default_timeout": 600
+    },
+    "D3-NI": {
+      "name": "Network Isolation",
+      "command": "host-deny600",
+      "description": "Isolate host by adding to /etc/hosts.deny",
+      "timeout_allowed": true,
+      "default_timeout": 600
+    },
+    "D3-PSA": {
+      "name": "Process Suspension/Analysis",
+      "command": "disable-account600",
+      "description": "Disable the account running the suspicious process",
+      "timeout_allowed": true,
+      "default_timeout": 600
+    },
+    "D3-RT": {
+      "name": "Route Null",
+      "command": "route-null600",
+      "description": "Null-route traffic from malicious IP",
+      "timeout_allowed": true,
+      "default_timeout": 600
+    },
+    "D3-RFS": {
+      "name": "Restore from Snapshot",
+      "command": "restart-container0",
+      "description": "Restart the monitored Docker container to restore it to its clean image state",
+      "timeout_allowed": false,
+      "default_timeout": 0,
+      "custom_alert_data": {
+        "container_name": "container_name"
+      }
+    },
+    "D3-ANCI": {
+      "name": "Authentication Cache Invalidation",
+      "command": "clear-db-cache0",
+      "description": "Flush the in-memory cache of a containerized database (Redis/MySQL/PostgreSQL/MongoDB) to remove cached credentials and session data that may have been compromised",
+      "timeout_allowed": false,
+      "default_timeout": 0,
+      "custom_alert_data": {
+        "container_name": "container_name",
+        "db_type": "db_type"
+      }
+    }
+  },
+  "category_commands": {
+    "Harden": {
+      "command": "firewall-drop600",
+      "description": "Default hardening action"
+    },
+    "Isolate": {
+      "command": "host-deny600",
+      "description": "Default isolation action"
+    },
+    "Evict": {
+      "command": "disable-account600",
+      "description": "Default eviction action"
+    },
+    "Restore": {
+      "command": "restart-wazuh0",
+      "description": "Default restore action"
+    }
+  },
+  "built_in_commands": {
+    "firewall-drop600": {
+      "name": "Firewall Drop",
+      "executable": "firewall-drop",
+      "timeout": 600
+    },
+    "host-deny600": {
+      "name": "Host Deny",
+      "executable": "host-deny",
+      "timeout": 600
+    },
+    "disable-account600": {
+      "name": "Disable Account",
+      "executable": "disable-account",
+      "timeout": 600
+    },
+    "route-null600": {
+      "name": "Route Null",
+      "executable": "route-null",
+      "timeout": 600
+    },
+    "restart-wazuh0": {
+      "name": "Restart Wazuh",
+      "executable": "restart-wazuh",
+      "timeout": 0
+    },
+    "restart-container0": {
+      "name": "Restart Container",
+      "executable": "restart-container",
+      "timeout": 0
+    },
+    "clear-db-cache0": {
+      "name": "Clear DB Cache",
+      "executable": "clear-db-cache",
+      "timeout": 0
+    }
+  },
+  "category_fallbacks": {
+    "Harden": "firewall-drop600",
+    "Isolate": "host-deny600",
+    "Evict": "disable-account600"
+  }
+}

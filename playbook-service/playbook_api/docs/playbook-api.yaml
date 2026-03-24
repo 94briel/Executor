@@ -1,0 +1,321 @@
+openapi: 3.0.3
+info:
+  title: Playbook Service
+  description: CACAO Security Playbook Management
+  version: "1.0"
+servers:
+  - url: http://localhost:8002
+    description: Local Server
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    DefenseTechniqueInput:
+      type: object
+      required:
+        - technique_id
+        - name
+      properties:
+        technique_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+          default: "Harden"
+        description:
+          type: string
+    PlaybookVariableInput:
+      type: object
+      required:
+        - name
+        - value
+      properties:
+        name:
+          type: string
+          description: "Variable name (without underscores)"
+        value:
+          type: string
+          description: "Variable value"
+        var_type:
+          type: string
+          default: "string"
+    PlaybookGenerationRequest:
+      type: object
+      required:
+        - defenses
+      properties:
+        attack_id:
+          type: string
+          description: "MITRE ATT&CK technique ID (Optional if removed)"
+        defenses:
+          type: array
+          items:
+            $ref: '#/components/schemas/DefenseTechniqueInput'
+        severity:
+          type: number
+          default: 50.0
+        priority:
+          type: number
+          default: 50.0
+        name:
+          type: string
+        description:
+          type: string
+        variables:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaybookVariableInput'
+      examples:
+        brute_force:
+          summary: "Brute force — block attacking IP"
+          value:
+            defenses:
+              - technique_id: "D3-FWRL"
+                name: "Firewall Rule Modification"
+                category: "Harden"
+                description: "Block the attacking IP at the firewall"
+            severity: 75
+            priority: 80
+            name: "Brute Force Response Playbook"
+            description: "Automated response to SSH brute force attacks"
+        container_restart:
+          summary: "Container compromise — restore from snapshot"
+          value:
+            defenses:
+              - technique_id: "D3-RFS"
+                name: "Restore from Snapshot"
+                category: "Restore"
+                description: "Restart the compromised container to its clean image state"
+            severity: 80
+            priority: 85
+            name: "Container Restore Playbook"
+            description: "Restart a compromised Docker container via active response"
+            variables:
+              - name: "container_name"
+                value: "wazuh-agent1"
+                var_type: "string"
+    PlaybookValidationRequest:
+      type: object
+      required:
+        - playbook
+      properties:
+        playbook:
+          type: object
+    PlaybookValidationResponse:
+      type: object
+      required:
+        - valid
+        - errors
+        - warnings
+      properties:
+        valid:
+          type: boolean
+        playbook_id:
+          type: string
+        errors:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+    PlaybookSummary:
+      type: object
+      required:
+        - id
+        - name
+        - created
+        - step_count
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        attack_id:
+          type: string
+        created:
+          type: string
+        step_count:
+          type: integer
+    PlaybookUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        priority:
+          type: integer
+        severity:
+          type: integer
+
+paths:
+  /api/v1/playbooks:
+    get:
+      summary: List all playbooks with optional filtering.
+      tags:
+        - Playbooks
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: attack_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  offset:
+                    type: integer
+                  limit:
+                    type: integer
+                  playbooks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlaybookSummary'
+  /api/v1/playbooks/{playbook_id}:
+    get:
+      summary: Get a specific playbook by ID.
+      tags:
+        - Playbooks
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: playbook_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Not Found
+    put:
+      summary: Update playbook metadata.
+      tags:
+        - Playbooks
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: playbook_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybookUpdateRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Not Found
+    delete:
+      summary: Delete a playbook.
+      tags:
+        - Playbooks
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: playbook_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Not Found
+  /api/v1/playbooks/generate:
+    post:
+      summary: Generate a CACAO playbook from defensive techniques.
+      tags:
+        - Playbooks
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybookGenerationRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '500':
+          description: Internal Server Error
+  /api/v1/playbooks/validate:
+    post:
+      summary: Validate a CACAO playbook structure.
+      tags:
+        - Validation
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaybookValidationRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybookValidationResponse'
+  /health:
+    get:
+      summary: Health Check
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
