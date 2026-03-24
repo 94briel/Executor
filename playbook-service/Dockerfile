@@ -16,7 +16,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY playbook_api/ ./playbook_api/
-COPY data/ ./data/
 
 # Expose port
 EXPOSE 8002
