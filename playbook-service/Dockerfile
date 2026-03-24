@@ -17,6 +17,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application code
 COPY playbook_api/ ./playbook_api/
 
+# Create data directory for volume mount
+RUN mkdir -p /app/data
+
 # Expose port
 EXPOSE 8002
 
