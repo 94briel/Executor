@@ -3,7 +3,7 @@
 # Shares a single wazuh_commands.json mounted from ./data/
 # ============================================================================
 # Usage:
-#   docker compose -f docker-compose.services.yml up -d --build
+#   docker compose up -d --build
 # ============================================================================
 
 services:
@@ -11,15 +11,12 @@ services:
     build:
       context: ./playbook-service
       dockerfile: Dockerfile
-    container_name: playbook-service
     ports:
       - "8002:8002"
     environment:
       - SERVICE_PORT=8002
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - API_KEY=${API_KEY}
-      - WAZUH_MANAGER_URL=${WAZUH_MANAGER_URL}
-      - WAZUH_COMMANDS_CONFIG=/app/data/wazuh_commands.json
+      - API_KEY=${API_KEY:-demo-key}
     volumes:
       - ./data/wazuh_commands.json:/app/data/wazuh_commands.json:ro
     restart: unless-stopped
@@ -36,14 +33,13 @@ services:
     build:
       context: ./executor-service
       dockerfile: Dockerfile
-    container_name: executor-service
     ports:
       - "8003:8003"
     environment:
       - SERVICE_PORT=8003
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - API_KEY=${API_KEY}
-      - ELEVATED_API_KEYS=${ELEVATED_API_KEYS}
+      - API_KEY=${API_KEY:-demo-key}
+      - ELEVATED_API_KEYS=${ELEVATED_API_KEYS:-demo-elevated-key}
       - PLAYBOOK_SERVICE_URL=${PLAYBOOK_SERVICE_URL:-http://playbook:8002}
       - WAZUH_MANAGER_URL=${WAZUH_MANAGER_URL}
       - WAZUH_API_USER=${WAZUH_API_USER}
@@ -53,6 +49,9 @@ services:
     volumes:
       - executor_logs:/app/logs
       - ./data/wazuh_commands.json:/app/data/wazuh_commands.json:ro
+    depends_on:
+      playbook:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
@@ -62,7 +61,6 @@ services:
       start_period: 30s
     networks:
       - ancile-network
-      - wazuh-network
 
 volumes:
   executor_logs:
@@ -71,6 +69,3 @@ networks:
   ancile-network:
     name: ancile-network
     driver: bridge
-  wazuh-network:
-    name: single-node_default
-    external: true
