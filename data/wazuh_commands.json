@@ -42,14 +42,8 @@
     },
     "D3-ANCI": {
       "name": "Authentication Cache Invalidation",
-      "command": "clear-db-cache0",
-      "description": "Flush the in-memory cache of a containerized database (Redis/MySQL/PostgreSQL/MongoDB) to remove cached credentials and session data that may have been compromised",
       "timeout_allowed": false,
-      "default_timeout": 0,
-      "custom_alert_data": {
-        "container_name": "container_name",
-        "db_type": "db_type"
-      }
+      "default_timeout": 0
     }
   },
   "category_commands": {

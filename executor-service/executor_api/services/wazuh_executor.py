@@ -5,8 +5,6 @@ Wazuh Executor Module
 This module handles all communication with the Wazuh Manager API for:
 - Executing CACAO playbooks
 - Active Response command execution
-- Rollback/undo of executed actions
-- Agent management
 """
 
 import os

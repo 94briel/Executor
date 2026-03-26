@@ -3,8 +3,8 @@ services:
     build:
       context: .
       dockerfile: playbook-service/Dockerfile
-    expose:
-      - "8002"
+    ports:
+      - "8002:8002"
     environment:
       - SERVICE_PORT=8002
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
@@ -18,15 +18,13 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
-    networks:
-      - ancile-network
 
   executor:
     build:
       context: .
       dockerfile: executor-service/Dockerfile
-    expose:
-      - "8003"
+    ports:
+      - "8003:8003"
     environment:
       - SERVICE_PORT=8003
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
@@ -50,13 +48,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
-    networks:
-      - ancile-network
 
 volumes:
   executor_logs:
-
-networks:
-  ancile-network:
-    name: ancile-network
-    driver: bridge
