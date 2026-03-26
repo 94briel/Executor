@@ -1,0 +1,27 @@
+package ancile.executor.swaggerui;
+
+import org.springdoc.core.models.GroupedOpenApi;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+public class SwaggerConfig {
+
+    @Bean
+    public GroupedOpenApi executorServices() {
+        return GroupedOpenApi.builder()
+                .group("Executor Services")
+                .addOpenApiCustomizer(openApi -> openApi.setServers(null))
+                .pathsToMatch("/executor/**")
+                .build();
+    }
+
+    @Bean
+    public GroupedOpenApi playbookServices() {
+        return GroupedOpenApi.builder()
+                .group("Playbook Services")
+                .addOpenApiCustomizer(openApi -> openApi.setServers(null))
+                .pathsToMatch("/playbook/**")
+                .build();
+    }
+}

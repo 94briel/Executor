@@ -7,3 +7,19 @@ __pycache__/
 dist/
 build/
 compose.dev.yaml
+
+# executor-swagger-ui (Java/Maven)
+executor-swagger-ui/target/
+executor-swagger-ui/HELP.md
+executor-swagger-ui/.apt_generated
+executor-swagger-ui/.classpath
+executor-swagger-ui/.factorypath
+executor-swagger-ui/.project
+executor-swagger-ui/.settings
+executor-swagger-ui/.springBeans
+executor-swagger-ui/.sts4-cache
+executor-swagger-ui/.idea
+executor-swagger-ui/*.iws
+executor-swagger-ui/*.iml
+executor-swagger-ui/*.ipr
+executor-swagger-ui/.vscode/

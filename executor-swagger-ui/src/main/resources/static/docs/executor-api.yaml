@@ -1,0 +1,294 @@
+openapi: 3.0.3
+info:
+  title: Executor Service
+  description: Executes CACAO playbooks via Wazuh Active Response
+  version: "1.0"
+servers:
+  - url: http://localhost
+    description: Local Server
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    ExecutionRequest:
+      type: object
+      required:
+        - playbook_id
+        - affected_agents
+      properties:
+        playbook_id:
+          type: string
+        affected_agents:
+          type: array
+          description: Target agent names (e.g. wazuh-agent1)
+          items:
+            type: string
+        priority:
+          type: string
+          enum: [critical, high, medium, low]
+          default: medium
+        context:
+          type: object
+      example:
+        playbook_id: "playbook--550e8400-e29b-41d4-a716-446655440000"
+        affected_agents: ["wazuh-agent1", "wazuh-agent2"]
+        priority: "high"
+        context:
+          source_ip: "192.168.1.100"
+    DirectExecutionRequest:
+      type: object
+      required:
+        - command
+        - agents
+      properties:
+        command:
+          type: string
+        agents:
+          type: array
+          description: Target agent names (e.g. wazuh-agent1)
+          items:
+            type: string
+        arguments:
+          type: array
+          items:
+            type: string
+        alert_data:
+          type: object
+        custom:
+          type: boolean
+          default: false
+      example:
+        command: "firewall-drop"
+        agents: ["wazuh-agent1"]
+        alert_data:
+          data:
+            srcip: "192.168.1.100"
+    ExecutionResponse:
+      type: object
+      required:
+        - execution_id
+        - status
+        - message
+        - playbook_id
+        - created_at
+      properties:
+        execution_id:
+          type: string
+        status:
+          type: string
+        message:
+          type: string
+        playbook_id:
+          type: string
+        playbook_name:
+          type: string
+        created_at:
+          type: string
+    ExecutionStatusResponse:
+      type: object
+    AgentResponse:
+      type: object
+    CommandResponse:
+      type: object
+
+paths:
+  /api/v1/executions:
+    get:
+      summary: List executions
+      tags:
+        - Executions
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: playbook_id
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create an execution
+      tags:
+        - Executions
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecutionRequest'
+      responses:
+        '200':
+          description: Execution created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionResponse'
+  /api/v1/executions/direct:
+    post:
+      summary: Execute command directly
+      tags:
+        - Executions
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DirectExecutionRequest'
+      responses:
+        '200':
+          description: OK
+  /api/v1/executions/{execution_id}:
+    get:
+      summary: Get execution status
+      tags:
+        - Executions
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: execution_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /api/v1/executions/{execution_id}/approve:
+    post:
+      summary: Approve blocked execution
+      tags:
+        - Executions
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: execution_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /api/v1/executions/{execution_id}/cancel:
+    post:
+      summary: Cancel execution
+      tags:
+        - Executions
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: execution_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /api/v1/agents:
+    get:
+      summary: List agents
+      tags:
+        - Agents
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: group
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /api/v1/agents/{agent_id}/restart:
+    post:
+      summary: Restart agent
+      tags:
+        - Agents
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: agent_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /api/v1/commands:
+    get:
+      summary: List available commands
+      tags:
+        - Commands
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: OK
+  /api/v1/commands/{d3fend_id}:
+    get:
+      summary: Get command mapping for D3FEND technique
+      tags:
+        - Commands
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: d3fend_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /health:
+    get:
+      summary: Basic health check
+      tags:
+        - Health
+      responses:
+        '200':
+          description: OK
+  /ready:
+    get:
+      summary: Readiness check
+      tags:
+        - Health
+      responses:
+        '200':
+          description: OK
+  /wazuh/health:
+    get:
+      summary: Wazuh Manager connectivity check
+      tags:
+        - Health
+      responses:
+        '200':
+          description: OK

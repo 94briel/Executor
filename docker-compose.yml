@@ -49,5 +49,19 @@ services:
       retries: 3
       start_period: 30s
 
+  executor-swagger-ui:
+    build:
+      context: executor-swagger-ui
+      dockerfile: Dockerfile
+    ports:
+      - "12080:12080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:12080/swagger-ui"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
 volumes:
   executor_logs:
