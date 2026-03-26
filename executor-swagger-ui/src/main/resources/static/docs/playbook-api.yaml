@@ -4,8 +4,10 @@ info:
   description: CACAO Security Playbook Management and Generation
   version: "1.0"
 servers:
-  - url: http://localhost
-    description: Local Server
+  - url: https://executor.ancile.ready-lab.duckdns.org/playbook
+    description: Playbook Server
+  - url: http://playbook
+    description: Internal Domain
 components:
   securitySchemes:
     ApiKeyAuth:
