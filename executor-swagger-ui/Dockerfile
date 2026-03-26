@@ -1,4 +1,4 @@
-FROM openjdk:21
+FROM eclipse-temurin:21-jdk
 
 COPY ./pom.xml /executor-swagger-ui/pom.xml
 COPY ./src /executor-swagger-ui/src
