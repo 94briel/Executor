@@ -24,4 +24,13 @@ public class SwaggerConfig {
                 .pathsToMatch("/playbook/**")
                 .build();
     }
+
+    @Bean
+    public GroupedOpenApi mitigationPlanServices() {
+        return GroupedOpenApi.builder()
+                .group("Mitigation Plan Services")
+                .addOpenApiCustomizer(openApi -> openApi.setServers(null))
+                .pathsToMatch("/mitigation-plan/**")
+                .build();
+    }
 }

@@ -33,12 +33,9 @@
     "D3-RFS": {
       "name": "Restore from Snapshot",
       "command": "restart-container0",
-      "description": "Restart the monitored Docker container to restore it to its clean image state",
+      "description": "Restart all monitored containers to restore them to their clean image state",
       "timeout_allowed": false,
-      "default_timeout": 0,
-      "custom_alert_data": {
-        "container_name": "container_name"
-      }
+      "default_timeout": 0
     },
     "D3-ANCI": {
       "name": "Authentication Cache Invalidation",

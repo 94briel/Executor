@@ -1,0 +1,27 @@
+{
+  "version": "1.0.0",
+  "description": "Agent-to-asset inventory. Maps each Wazuh agent to the infrastructure it monitors and the AR capabilities it has.",
+  "agents": {
+    "docker-agent": {
+      "description": "Infrastructure agent — monitors and manages the target application stack",
+      "monitored_assets": {
+        "containers": ["target-app", "target-mongo", "target-gateway"]
+      },
+      "capabilities": ["restart-container", "clear-db-cache", "restart-wazuh"]
+    },
+    "agent-2": {
+      "description": "Application agent — monitors the app service",
+      "monitored_assets": {
+        "containers": ["target-app"]
+      },
+      "capabilities": ["clear-app-data"]
+    },
+    "agent-3": {
+      "description": "Database agent — monitors the mongo service",
+      "monitored_assets": {
+        "containers": ["target-mongo"]
+      },
+      "capabilities": ["flush-db"]
+    }
+  }
+}

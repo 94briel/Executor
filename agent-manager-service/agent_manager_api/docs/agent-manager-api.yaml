@@ -1,0 +1,992 @@
+openapi: 3.0.3
+info:
+  title: Agent Manager Service API
+  description: |
+    Manages Wazuh agent capabilities, AR command registration, active-response
+    configuration, and tier-based agent hierarchy for the ANCILE SOAR platform.
+
+    **Key workflows:**
+    1. Register agents with their capabilities and monitored assets
+    2. Register custom AR scripts as `<command>` blocks on the Wazuh server
+    3. Configure `<active-response>` rules that define when/where commands execute
+    4. Apply staged changes to the Wazuh Manager's ossec.conf
+    5. Serve agent-to-asset inventory to the Executor Service
+  version: "1.0"
+
+servers:
+  - url: http://localhost:8004
+    description: Local development
+
+tags:
+  - name: Health
+    description: Service and Wazuh connectivity checks
+  - name: Agents
+    description: Agent inventory management
+  - name: Commands
+    description: Wazuh AR command registration
+  - name: Active Responses
+    description: Wazuh active-response rule configuration
+  - name: Configuration
+    description: Apply pending changes to Wazuh server
+  - name: Capabilities
+    description: AR capability catalog (default Wazuh scripts + custom commands)
+  - name: Tiers
+    description: Three-tier agent hierarchy management
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Basic health check
+      operationId: healthCheck
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  service:
+                    type: string
+                    example: agent-manager
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /ready:
+    get:
+      tags: [Health]
+      summary: Readiness check (Wazuh connectivity)
+      operationId: readinessCheck
+      responses:
+        "200":
+          description: Readiness status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ready, degraded]
+                  checks:
+                    type: object
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /wazuh/health:
+    get:
+      tags: [Health]
+      summary: Wazuh Manager connectivity and info
+      operationId: wazuhHealth
+      responses:
+        "200":
+          description: Wazuh health info
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/v1/agents:
+    get:
+      tags: [Agents]
+      summary: List registered agents
+      operationId: listAgents
+      parameters:
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+        - name: tier
+          in: query
+          schema:
+            type: string
+          description: Filter by tier name
+        - name: capability
+          in: query
+          schema:
+            type: string
+          description: Filter by AR capability
+      responses:
+        "200":
+          description: Agent list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentListResponse"
+
+    post:
+      tags: [Agents]
+      summary: Register a new agent
+      operationId: registerAgent
+      parameters:
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Elevated API key required
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterAgentRequest"
+      responses:
+        "200":
+          description: Agent registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRecord"
+
+  /api/v1/agents/{agent_name}:
+    get:
+      tags: [Agents]
+      summary: Get agent details
+      operationId: getAgent
+      parameters:
+        - name: agent_name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Agent record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRecord"
+        "404":
+          description: Agent not found
+
+    put:
+      tags: [Agents]
+      summary: Update agent
+      operationId: updateAgent
+      parameters:
+        - name: agent_name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentRequest"
+      responses:
+        "200":
+          description: Agent updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRecord"
+        "404":
+          description: Agent not found
+
+    delete:
+      tags: [Agents]
+      summary: Remove agent
+      operationId: deleteAgent
+      parameters:
+        - name: agent_name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Agent removed
+        "404":
+          description: Agent not found
+
+  /api/v1/agent-mappings:
+    get:
+      tags: [Agents]
+      summary: Get executor-compatible agent mappings
+      description: |
+        Returns agent-to-asset inventory in the format expected by the Executor Service.
+        This is the endpoint that the executor's AgentManagerClient calls.
+      operationId: getAgentMappings
+      parameters:
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Agent mappings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentMappingsResponse"
+
+  /api/v1/capabilities:
+    get:
+      tags: [Capabilities]
+      summary: List available AR capabilities
+      description: |
+        Returns the catalog of known AR capabilities: default Wazuh scripts
+        (firewall-drop, host-deny, etc.), project-specific commands from
+        wazuh_commands.json, and custom commands registered at runtime.
+
+        Use this endpoint to discover valid capability names when registering
+        or updating agents.
+      operationId: listCapabilities
+      parameters:
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+        - name: source
+          in: query
+          schema:
+            type: string
+            enum: [wazuh-builtin, wazuh-commands-config, custom]
+          description: Filter by capability source
+      responses:
+        "200":
+          description: Capability catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityCatalogResponse"
+
+  /api/v1/commands:
+    get:
+      tags: [Commands]
+      summary: List registered commands
+      operationId: listCommands
+      parameters:
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Command list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandListResponse"
+
+    post:
+      tags: [Commands]
+      summary: Register an AR command
+      description: |
+        Stages a `<command>` block for later application to Wazuh's ossec.conf.
+        Call POST /api/v1/config/apply to commit.
+      operationId: registerCommand
+      parameters:
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterCommandRequest"
+      responses:
+        "200":
+          description: Command registered (pending)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterCommandResponse"
+
+  /api/v1/commands/{command_name}:
+    get:
+      tags: [Commands]
+      summary: Get command details
+      operationId: getCommand
+      parameters:
+        - name: command_name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Command record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandRecord"
+        "404":
+          description: Command not found
+
+    delete:
+      tags: [Commands]
+      summary: Remove a pending command
+      operationId: deleteCommand
+      parameters:
+        - name: command_name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Command removed
+        "404":
+          description: Command not found
+        "409":
+          description: Command already applied
+
+  /api/v1/active-responses:
+    get:
+      tags: [Active Responses]
+      summary: List active-response rules
+      operationId: listActiveResponses
+      parameters:
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Active response list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActiveResponseListResponse"
+
+    post:
+      tags: [Active Responses]
+      summary: Configure an active-response rule
+      description: |
+        Stages an `<active-response>` block for later application.
+        At least one trigger (level, rules_id, or rules_group) must be specified.
+      operationId: configureActiveResponse
+      parameters:
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfigureActiveResponseRequest"
+      responses:
+        "200":
+          description: Active response configured (pending)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActiveResponseResponse"
+        "400":
+          description: Validation error
+
+  /api/v1/active-responses/{ar_id}:
+    delete:
+      tags: [Active Responses]
+      summary: Remove a pending active-response rule
+      operationId: deleteActiveResponse
+      parameters:
+        - name: ar_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Active response removed
+        "404":
+          description: Active response not found
+        "409":
+          description: Already applied
+
+  /api/v1/config/pending:
+    get:
+      tags: [Configuration]
+      summary: View pending (unapplied) changes
+      operationId: getPendingChanges
+      parameters:
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Pending changes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingChangesResponse"
+
+  /api/v1/config/apply:
+    post:
+      tags: [Configuration]
+      summary: Apply pending changes to Wazuh
+      description: |
+        Performs a read-merge-write cycle against the Wazuh Manager API.
+        If restart_manager is true, the Wazuh manager will be restarted after applying.
+      operationId: applyConfig
+      parameters:
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplyConfigRequest"
+      responses:
+        "200":
+          description: Changes applied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplyConfigResponse"
+        "502":
+          description: Wazuh API error
+
+  /api/v1/config/restart:
+    post:
+      tags: [Configuration]
+      summary: Restart Wazuh Manager
+      operationId: restartManager
+      parameters:
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Restart result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestartResponse"
+
+  /api/v1/tiers:
+    get:
+      tags: [Tiers]
+      summary: List tier configurations
+      operationId: listTiers
+      parameters:
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tier list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TierListResponse"
+
+  /api/v1/tiers/{tier_name}:
+    get:
+      tags: [Tiers]
+      summary: Get tier configuration
+      operationId: getTier
+      parameters:
+        - name: tier_name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tier configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TierResponse"
+        "404":
+          description: Tier not found
+
+    put:
+      tags: [Tiers]
+      summary: Update tier AR capabilities
+      operationId: updateTier
+      parameters:
+        - name: tier_name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-API-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTierRequest"
+      responses:
+        "200":
+          description: Tier updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TierResponse"
+        "404":
+          description: Tier not found
+
+  /api/v1/tiers/{tier_name}/agents:
+    get:
+      tags: [Tiers]
+      summary: List agents in tier
+      operationId: listAgentsInTier
+      parameters:
+        - name: tier_name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-API-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Agents in tier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentListResponse"
+        "404":
+          description: Tier not found
+
+components:
+  schemas:
+    RegisterAgentRequest:
+      type: object
+      required: [agent_name]
+      properties:
+        agent_name:
+          type: string
+          description: Wazuh agent name
+        description:
+          type: string
+          default: ""
+        tier:
+          type: string
+          enum: [workload, virtual_env, compute_host]
+        monitored_assets:
+          type: object
+          description: "Flexible dict, e.g. {containers: [...], vms: [...]}"
+          additionalProperties: true
+        capabilities:
+          type: array
+          description: |
+            AR command names this agent can execute.
+            Use GET /api/v1/capabilities to see all available defaults.
+            Custom capability names are also accepted.
+          items:
+            type: string
+            enum:
+              - firewall-drop
+              - host-deny
+              - disable-account
+              - route-null
+              - restart-wazuh
+              - netsh
+              - win_route-null
+          example: ["firewall-drop", "host-deny"]
+
+    UpdateAgentRequest:
+      type: object
+      properties:
+        description:
+          type: string
+        tier:
+          type: string
+          enum: [workload, virtual_env, compute_host]
+        monitored_assets:
+          type: object
+          additionalProperties: true
+        capabilities:
+          type: array
+          description: "AR command names. Use GET /api/v1/capabilities for defaults."
+          items:
+            type: string
+            enum:
+              - firewall-drop
+              - host-deny
+              - disable-account
+              - route-null
+              - restart-wazuh
+              - netsh
+              - win_route-null
+
+    AgentRecord:
+      type: object
+      properties:
+        agent_name:
+          type: string
+        description:
+          type: string
+        tier:
+          type: string
+          nullable: true
+        monitored_assets:
+          type: object
+          additionalProperties: true
+        capabilities:
+          type: array
+          items:
+            type: string
+
+    AgentListResponse:
+      type: object
+      properties:
+        agents:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRecord"
+        total:
+          type: integer
+
+    AgentMappingsResponse:
+      type: object
+      properties:
+        version:
+          type: string
+          example: "1.0.0"
+        description:
+          type: string
+        agents:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              description:
+                type: string
+              monitored_assets:
+                type: object
+              capabilities:
+                type: array
+                items:
+                  type: string
+
+    RegisterCommandRequest:
+      type: object
+      required: [name, executable]
+      properties:
+        name:
+          type: string
+          description: Command name for <command><name>
+        executable:
+          type: string
+          description: Script filename (e.g. custom-ar.py)
+        timeout_allowed:
+          type: boolean
+          default: false
+        extra_args:
+          type: string
+          nullable: true
+
+    RegisterCommandResponse:
+      type: object
+      properties:
+        name:
+          type: string
+        executable:
+          type: string
+        timeout_allowed:
+          type: boolean
+        status:
+          type: string
+          enum: [pending, applied, already_applied]
+        message:
+          type: string
+
+    CommandRecord:
+      type: object
+      properties:
+        name:
+          type: string
+        executable:
+          type: string
+        timeout_allowed:
+          type: boolean
+        extra_args:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [pending, applied]
+
+    CommandListResponse:
+      type: object
+      properties:
+        commands:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommandRecord"
+        pending_count:
+          type: integer
+        applied_count:
+          type: integer
+
+    ConfigureActiveResponseRequest:
+      type: object
+      required: [command]
+      properties:
+        command:
+          type: string
+          description: Command name (must be registered or built-in)
+        location:
+          type: string
+          enum: [local, server, defined-agent, all]
+          default: local
+        agent_id:
+          type: string
+          nullable: true
+          description: Required when location=defined-agent
+        level:
+          type: integer
+          minimum: 1
+          maximum: 16
+          nullable: true
+        rules_id:
+          type: string
+          nullable: true
+          description: Comma-separated rule IDs
+        rules_group:
+          type: string
+          nullable: true
+        timeout:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Duration in seconds (0 = no timeout)
+        disabled:
+          type: boolean
+          default: false
+
+    ActiveResponseResponse:
+      type: object
+      properties:
+        ar_id:
+          type: string
+        command:
+          type: string
+        location:
+          type: string
+        status:
+          type: string
+        message:
+          type: string
+
+    ActiveResponseRecord:
+      type: object
+      properties:
+        ar_id:
+          type: string
+        command:
+          type: string
+        location:
+          type: string
+        agent_id:
+          type: string
+          nullable: true
+        level:
+          type: integer
+          nullable: true
+        rules_id:
+          type: string
+          nullable: true
+        rules_group:
+          type: string
+          nullable: true
+        timeout:
+          type: integer
+          nullable: true
+        disabled:
+          type: boolean
+        status:
+          type: string
+          enum: [pending, applied]
+
+    ActiveResponseListResponse:
+      type: object
+      properties:
+        active_responses:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActiveResponseRecord"
+        pending_count:
+          type: integer
+        applied_count:
+          type: integer
+
+    ApplyConfigRequest:
+      type: object
+      properties:
+        restart_manager:
+          type: boolean
+          default: false
+          description: If true, restart Wazuh manager after applying
+
+    ApplyConfigResponse:
+      type: object
+      properties:
+        applied:
+          type: boolean
+        commands_added:
+          type: integer
+        active_responses_added:
+          type: integer
+        manager_restarted:
+          type: boolean
+        message:
+          type: string
+
+    PendingChangesResponse:
+      type: object
+      properties:
+        commands:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommandRecord"
+        active_responses:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActiveResponseRecord"
+        dirty:
+          type: boolean
+          description: True if there are unapplied changes
+
+    RestartResponse:
+      type: object
+      properties:
+        restarted:
+          type: boolean
+        message:
+          type: string
+
+    UpdateTierRequest:
+      type: object
+      properties:
+        default_ar_capabilities:
+          type: array
+          description: "AR commands for all agents in this tier. Use GET /api/v1/capabilities for defaults."
+          items:
+            type: string
+            enum:
+              - firewall-drop
+              - host-deny
+              - disable-account
+              - route-null
+              - restart-wazuh
+              - netsh
+              - win_route-null
+
+    TierResponse:
+      type: object
+      properties:
+        tier_name:
+          type: string
+        description:
+          type: string
+        wazuh_group_name:
+          type: string
+        default_ar_capabilities:
+          type: array
+          items:
+            type: string
+        monitoring_config:
+          type: object
+        absorbs_tier:
+          type: string
+          nullable: true
+
+    TierListResponse:
+      type: object
+      properties:
+        tiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/TierResponse"
+
+    CapabilityEntry:
+      type: object
+      properties:
+        name:
+          type: string
+          example: firewall-drop
+        executable:
+          type: string
+          example: firewall-drop
+        description:
+          type: string
+          example: "Block an IP via iptables (Linux) or netsh (Windows)"
+        timeout_allowed:
+          type: boolean
+        platforms:
+          type: array
+          items:
+            type: string
+          example: ["linux", "windows"]
+        source:
+          type: string
+          enum: [wazuh-builtin, wazuh-commands-config, custom]
+          description: "Origin of this capability"
+
+    CapabilityCatalogResponse:
+      type: object
+      properties:
+        capabilities:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityEntry"
+        total:
+          type: integer

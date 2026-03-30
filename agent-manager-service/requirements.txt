@@ -1,0 +1,10 @@
+# FastAPI and server
+fastapi>=0.104.0,<1.0.0
+uvicorn[standard]>=0.24.0,<1.0.0
+pydantic>=2.5.0,<3.0.0
+
+# HTTP client (async with connection pooling)
+httpx>=0.25.0,<1.0.0
+
+# YAML parsing (for OpenAPI spec loading)
+PyYAML>=6.0.0

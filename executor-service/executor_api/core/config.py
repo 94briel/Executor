@@ -15,6 +15,8 @@ WAZUH_API_USER = _require_env("WAZUH_API_USER", "Wazuh API username")
 WAZUH_API_PASSWORD = _require_env("WAZUH_API_PASSWORD", "Wazuh API password")
 WAZUH_VERIFY_SSL = os.getenv("WAZUH_VERIFY_SSL", "false").lower() == "true"
 WAZUH_COMMANDS_CONFIG = _require_env("WAZUH_COMMANDS_CONFIG", "Path to wazuh_commands.json config file")
+AGENT_MAPPINGS_CONFIG = os.getenv("AGENT_MAPPINGS_CONFIG", "/app/data/agent_mappings.json")
+AGENT_MANAGER_URL = os.getenv("AGENT_MANAGER_URL", "")
 
 DEFAULT_API_KEY = os.getenv("API_KEY", "demo-key")
 DEFAULT_ELEVATED_KEY = os.getenv("ELEVATED_API_KEYS", "demo-elevated-key")
