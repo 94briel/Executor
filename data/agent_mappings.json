@@ -1,27 +1,26 @@
 {
   "version": "1.0.0",
-  "description": "Agent-to-asset inventory. Maps each Wazuh agent to the infrastructure it monitors and the AR capabilities it has.",
+  "description": "Agent-to-asset inventory from Agent Manager Service",
   "agents": {
-    "docker-agent": {
-      "description": "Infrastructure agent — monitors and manages the target application stack",
-      "monitored_assets": {
-        "containers": ["target-app", "target-mongo", "target-gateway"]
-      },
-      "capabilities": ["restart-container", "clear-db-cache", "restart-wazuh"]
+    "ready-ancile": {
+      "description": "Auto-discovered from Wazuh (ubuntu)",
+      "monitored_assets": {},
+      "capabilities": []
     },
-    "agent-2": {
-      "description": "Application agent — monitors the app service",
-      "monitored_assets": {
-        "containers": ["target-app"]
-      },
-      "capabilities": ["clear-app-data"]
+    "api-gateway-nginx": {
+      "description": "Auto-discovered from Wazuh (ubuntu)",
+      "monitored_assets": {},
+      "capabilities": []
     },
-    "agent-3": {
-      "description": "Database agent — monitors the mongo service",
-      "monitored_assets": {
-        "containers": ["target-mongo"]
-      },
-      "capabilities": ["flush-db"]
+    "api-gateway-mongo-db": {
+      "description": "Auto-discovered from Wazuh (ubuntu)",
+      "monitored_assets": {},
+      "capabilities": []
+    },
+    "api-gateway-spring-boot": {
+      "description": "Auto-discovered from Wazuh (ubuntu)",
+      "monitored_assets": {},
+      "capabilities": []
     }
   }
 }

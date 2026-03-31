@@ -56,11 +56,13 @@ async def lifespan(app: FastAPI):
     agent_mappings_path = os.getenv("AGENT_MAPPINGS_CONFIG", "/app/data/agent_mappings.json")
     agent_inventory.seed_from_file(agent_mappings_path)
 
-    # Verify Wazuh Manager connectivity
+    # Verify Wazuh Manager connectivity and sync agents
     try:
         health = await config_manager_instance.health_check()
         if health.get("wazuh_manager", {}).get("status") == "connected":
             logger.info("Successfully connected to Wazuh Manager")
+            await config_manager_instance.sync_agents_from_wazuh()
+            agent_inventory.save_to_file(agent_mappings_path)
         else:
             logger.warning(f"Wazuh Manager connection status: {health}")
     except Exception as e:

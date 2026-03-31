@@ -4,10 +4,10 @@ info:
   description: D3FEND + ProbLog probabilistic threat assessment and defense selection
   version: "1.0"
 servers:
+  - url: http://localhost:8001
+    description: Local development
   - url: https://executor.ancile.ready-lab.duckdns.org/mitigation-plan
     description: Mitigation Plan Server
-  - url: http://mitigation-plan
-    description: Internal Domain
 components:
   securitySchemes:
     ApiKeyAuth:

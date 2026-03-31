@@ -1,7 +1,9 @@
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
-from agent_manager_api.core.dependencies import verify_api_key, verify_elevated_api_key
-from agent_manager_api.services.wazuh_config_manager import agent_inventory, tier_manager, capability_catalog
+from agent_manager_api.core.dependencies import verify_api_key, verify_elevated_api_key, get_wazuh_config_manager
+from agent_manager_api.services.wazuh_config_manager import (
+    WazuhConfigManager, agent_inventory, tier_manager, capability_catalog
+)
 from agent_manager_api.schemas.agent_manager_dto import (
     RegisterAgentRequest, UpdateAgentRequest, AgentRecord,
     AgentListResponse, AgentMappingsResponse,
@@ -123,6 +125,26 @@ async def get_agent_mappings(
     GET /api/v1/agent-mappings to load agent capabilities and monitored assets.
     """
     return agent_inventory.get_agent_mappings()
+
+
+@router.post("/agents/sync", tags=["Agents"])
+async def sync_agents_from_wazuh(
+    manager: WazuhConfigManager = Depends(get_wazuh_config_manager),
+    api_key: str = Depends(verify_elevated_api_key)
+):
+    """
+    Manually trigger a sync of active agents from Wazuh Manager into the local inventory.
+    Useful when the startup sync failed or new agents were added to Wazuh after startup.
+    """
+    import os
+    added = await manager.sync_agents_from_wazuh()
+    agent_mappings_path = os.getenv("AGENT_MAPPINGS_CONFIG", "/app/data/agent_mappings.json")
+    agent_inventory.save_to_file(agent_mappings_path)
+    return {
+        "status": "ok",
+        "new_agents_added": added,
+        "total_agents": len(agent_inventory.get_all_agents())
+    }
 
 
 # ── Capability Catalog ─────────────────────────────────────────────────

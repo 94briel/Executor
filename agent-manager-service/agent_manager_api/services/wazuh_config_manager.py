@@ -9,6 +9,7 @@ Handles:
 """
 
 import os
+from pathlib import Path
 import json
 import asyncio
 import logging
@@ -154,6 +155,17 @@ class AgentInventory:
             logger.warning(f"Agent mappings file not found at {config_path}, starting with empty inventory")
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON in agent mappings file {config_path}: {e}")
+
+    def save_to_file(self, config_path: str) -> None:
+        """Persist the current in-memory agent inventory to agent_mappings.json."""
+        try:
+            Path(config_path).parent.mkdir(parents=True, exist_ok=True)
+            data = self.get_agent_mappings()
+            with open(config_path, "w") as f:
+                json.dump(data, f, indent=2)
+            logger.info(f"Saved {len(storage.agents)} agent(s) to {config_path}")
+        except Exception as e:
+            logger.error(f"Failed to save agent mappings to {config_path}: {e}")
 
 
 # ============================================================================
@@ -572,6 +584,54 @@ class WazuhConfigManager:
         raise WazuhConnectionError(
             f"Request failed after {attempts} attempts: {last_error}"
         )
+
+    # ========================================================================
+    # WAZUH AGENT DISCOVERY
+    # ========================================================================
+
+    async def sync_agents_from_wazuh(self) -> int:
+        """
+        Fetch all active agents from Wazuh Manager and register any that are
+        not already in the local inventory. Returns the number of newly added agents.
+        """
+        try:
+            response = await self._make_request(
+                "GET", "/agents",
+                params={"limit": 500, "status": "active", "select": "id,name,status,os.platform"}
+            )
+            logger.debug(f"Raw Wazuh /agents response: {response}")
+            data = response.get("data", {})
+            wazuh_agents = data.get("affected_items", [])
+            logger.info(
+                f"Wazuh /agents returned {data.get('total_affected_items', '?')} total agents, "
+                f"{len(wazuh_agents)} in this page"
+            )
+        except Exception as e:
+            logger.error(f"Could not fetch agents from Wazuh: {e}", exc_info=True)
+            return 0
+
+        added = 0
+        for agent in wazuh_agents:
+            name = agent.get("name")
+            agent_id = agent.get("id", "")
+            if not name or agent_id == "000":  # skip the Wazuh manager node itself (id=000)
+                continue
+            if name not in storage.agents:
+                platform = agent.get("os", {}).get("platform", "").lower()
+                description = f"Auto-discovered from Wazuh ({platform})" if platform else "Auto-discovered from Wazuh"
+                default_caps = [
+                    s["name"] for s in capability_catalog.WAZUH_DEFAULT_SCRIPTS
+                    if not platform or platform in s["platforms"]
+                ]
+                agent_inventory.register_agent(
+                    agent_name=name,
+                    description=description,
+                    capabilities=default_caps
+                )
+                added += 1
+
+        logger.info(f"Wazuh agent sync: {added} new agent(s) registered, {len(storage.agents)} total in inventory")
+        return added
 
     # ========================================================================
     # WAZUH CONFIGURATION READ

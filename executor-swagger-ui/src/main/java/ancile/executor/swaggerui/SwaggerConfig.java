@@ -33,4 +33,13 @@ public class SwaggerConfig {
                 .pathsToMatch("/mitigation-plan/**")
                 .build();
     }
+
+    @Bean
+    public GroupedOpenApi agentManagerServices() {
+        return GroupedOpenApi.builder()
+                .group("Agent Manager Services")
+                .addOpenApiCustomizer(openApi -> openApi.setServers(null))
+                .pathsToMatch("/agent-manager/**")
+                .build();
+    }
 }

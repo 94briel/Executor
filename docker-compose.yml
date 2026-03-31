@@ -86,8 +86,10 @@ services:
       - WAZUH_VERIFY_SSL=${WAZUH_VERIFY_SSL:-false}
       - WAZUH_COMMANDS_CONFIG=/app/data/wazuh_commands.json
       - TIER_DEFAULTS_CONFIG=/app/data/tier_defaults.json
+      - AGENT_MAPPINGS_CONFIG=/app/data/agent_mappings.json
       - AR_SCRIPTS_DIR=/app/ar-scripts
     volumes:
+      - ./data:/app/data
       - agent_manager_logs:/app/logs
       - ar_scripts:/app/ar-scripts
     restart: unless-stopped
