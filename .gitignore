@@ -7,7 +7,8 @@ __pycache__/
 dist/
 build/
 compose.dev.yaml
-
+tests/
+integrations/
 # executor-swagger-ui (Java/Maven)
 executor-swagger-ui/target/
 executor-swagger-ui/HELP.md
@@ -23,3 +24,5 @@ executor-swagger-ui/*.iws
 executor-swagger-ui/*.iml
 executor-swagger-ui/*.ipr
 executor-swagger-ui/.vscode/
+# IDE
+.vscode/

@@ -149,10 +149,10 @@ class RollbackManager:
     
     # Commands that support rollback and their rollback method
     ROLLBACK_COMMANDS = {
-        "firewall-drop": {
+        "nginx-deny": {
             "reversible": True,
             "method": "timeout_zero",  # Send with timeout=0 to remove
-            "description": "Removes iptables/netsh firewall rule"
+            "description": "Removes `deny <ip>;` line from nginx blocklist and reloads nginx"
         },
         "host-deny": {
             "reversible": True,
@@ -1481,7 +1481,7 @@ class WazuhExecutor:
         if not command_name:
             # Try to extract from URL-style command
             if "/active-response" in command:
-                command_name = data.get("command") or "firewall-drop"
+                command_name = data.get("command") or "nginx-deny"
             else:
                 command_name = command.split()[1] if " " in command else command
         

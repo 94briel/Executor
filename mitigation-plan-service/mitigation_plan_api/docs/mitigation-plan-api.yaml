@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Mitigation Plan Service
-  description: D3FEND + ProbLog probabilistic threat assessment and defense selection
+  description: D3FEND ontology-driven defense selection and CACAO playbook generation
   version: "1.0"
 servers:
   - url: https://executor.ancile.ready-lab.duckdns.org/mitigation-plan
@@ -15,51 +15,27 @@ components:
       in: header
       name: X-API-Key
   schemas:
-    AlertEvidenceRequest:
-      type: object
-      required:
-        - alert_id
-      properties:
-        alert_id:
-          type: string
-        detection_confidence:
-          type: number
-          default: 0.5
-          minimum: 0.0
-          maximum: 1.0
-        correlated_alert_count:
-          type: integer
-          default: 0
-          minimum: 0
-        rule_false_positive_rate:
-          type: number
-          minimum: 0.0
-          maximum: 1.0
-        asset_criticality:
-          type: string
-          default: "medium"
-        is_expected_time:
-          type: boolean
-          default: true
-        baseline_deviation_score:
-          type: number
-          default: 0.0
-          minimum: 0.0
     MitigationPlanRequest:
       type: object
       required:
         - attack_id
-        - severity
       properties:
         attack_id:
           type: string
           description: "MITRE ATT&CK technique ID"
-          example: "T1059"
+          example: "T1110"
         severity:
           type: number
           minimum: 0.0
           maximum: 10.0
+          description: "CVSS severity (0-10). If omitted, derived from rule_level."
           example: 7.5
+        rule_level:
+          type: integer
+          minimum: 0
+          maximum: 15
+          description: "Wazuh rule level (0-15). Used to derive severity if severity is not set."
+          example: 10
         auto_execute:
           type: boolean
           default: false
@@ -72,44 +48,16 @@ components:
           type: array
           items:
             type: string
-        evidence:
-          $ref: '#/components/schemas/AlertEvidenceRequest'
-        probability_threshold:
-          type: number
-          default: 0.5
-          minimum: 0.0
-          maximum: 1.0
+        source_ip:
+          type: string
+          description: "Attacker source IP (passed to playbook variables)"
+        agent_name:
+          type: string
+          description: "Wazuh agent name where the alert fired"
       example:
-        attack_id: "T1059"
-        severity: 7.5
+        attack_id: "T1110"
+        rule_level: 10
         max_defenses: 5
-        evidence:
-          alert_id: "alert-001"
-          detection_confidence: 0.85
-          correlated_alert_count: 2
-          asset_criticality: "high"
-    ThreatAssessmentResponse:
-      type: object
-      required:
-        - alert_id
-        - attack_id
-        - threat_probability
-        - assessment
-        - recommendation
-      properties:
-        alert_id:
-          type: string
-        attack_id:
-          type: string
-        threat_probability:
-          type: number
-        assessment:
-          type: string
-          enum: ["likely_real", "uncertain", "likely_false_positive"]
-        recommendation:
-          type: string
-        contributing_factors:
-          type: object
     DefenseTechnique:
       type: object
       required:
@@ -137,7 +85,7 @@ components:
         source:
           type: string
           default: "d3fend_ontology"
-        probability:
+        score:
           type: number
           minimum: 0.0
           maximum: 1.0
@@ -164,6 +112,7 @@ components:
         - created
         - modified
         - severity
+        - severity_level
         - defenses
         - playbook_ready_defenses
       properties:
@@ -183,8 +132,9 @@ components:
           type: string
         severity:
           type: number
-        threat_assessment:
-          $ref: '#/components/schemas/ThreatAssessmentResponse'
+        severity_level:
+          type: string
+          enum: ["None", "Low", "Medium", "High", "Critical"]
         defenses:
           type: array
           items:
@@ -390,34 +340,6 @@ paths:
                         attack:
                           type: string
 
-  /api/v1/assess:
-    post:
-      summary: Assess threat probability for an attack
-      tags:
-        - Planning
-      security:
-        - ApiKeyAuth: []
-      parameters:
-        - name: attack_id
-          in: query
-          required: true
-          schema:
-            type: string
-          description: "MITRE ATT&CK technique ID"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AlertEvidenceRequest'
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ThreatAssessmentResponse'
-
   /api/v1/defenses/{attack_id}:
     get:
       summary: Get ranked defenses for a specific attack
@@ -439,13 +361,6 @@ paths:
             default: 7.0
             minimum: 0
             maximum: 10
-        - name: threshold
-          in: query
-          schema:
-            type: number
-            default: 0.5
-            minimum: 0
-            maximum: 1
       responses:
         '200':
           description: Successful Response
@@ -473,9 +388,11 @@ paths:
     post:
       summary: Generate a full mitigation plan
       description: >
-        Creates a mitigation plan combining threat assessment and defense selection.
-        The response includes a `playbook_ready_defenses` field formatted for direct
-        use with the Playbook Service's `POST /api/v1/playbooks/generate` endpoint.
+        Creates a mitigation plan with D3FEND defense selection.
+        Severity can be provided directly (CVSS 0-10) or derived from
+        the Wazuh rule_level (0-15). The response includes
+        `playbook_ready_defenses` formatted for the Playbook Service's
+        `POST /api/v1/playbooks/generate` endpoint.
       tags:
         - Planning
       security:

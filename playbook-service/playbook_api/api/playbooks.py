@@ -159,7 +159,7 @@ async def generate_playbook(
             metadata=metadata
         )
         
-        playbook_dict = playbook.model_dump(mode='json')
+        playbook_dict = playbook.model_dump(mode='json', exclude_none=True)
         playbook_dict["_metadata"] = {
             "created_at": datetime.utcnow().isoformat() + "Z",
             "updated_at": datetime.utcnow().isoformat() + "Z",

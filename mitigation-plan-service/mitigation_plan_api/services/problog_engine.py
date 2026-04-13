@@ -1,7 +1,6 @@
 import logging
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Tuple
 from dataclasses import dataclass, field
-from enum import Enum
 
 from problog.program import PrologString
 from problog import get_evaluatable
@@ -11,29 +10,44 @@ logger = logging.getLogger(__name__)
 
 # ── Evidence helpers ────────────────────────────────────────────────────────
 
-class ConfidenceLevel(str, Enum):
-    HIGH = "high"
-    MEDIUM = "medium"
-    LOW = "low"
-
-
 @dataclass
 class AlertEvidence:
+    """
+    Evidence variables for brute-force threat assessment.
+
+    Each field maps to a ProbLog fact whose probability is derived from the
+    raw value via piecewise-linear interpolation (see ``_interpolate``).
+
+    Fields
+    ------
+    alert_id : str
+        Unique identifier for the alert being assessed.
+    attack_id : str
+        MITRE ATT&CK technique ID (e.g. "T1110").
+    attempt_rate : float
+        Login attempts per minute from the attacker IP, computed by dividing
+        ``consecutive_failures`` by the elapsed time since the earliest failure
+        in the rolling window.  Most diagnostic signal for brute force.
+    is_off_hours : bool
+        True when the alert timestamp falls outside business hours (weekends
+        or outside the BUSINESS_HOURS_START..END window).
+    source_is_external : bool
+        True when the source IP is not in any RFC 1918 / RFC 6598 range.
+    consecutive_failures : int
+        Raw count of single-login-fail alerts (rule 110020) for this source IP
+        within the rolling window, queried live from the Wazuh Indexer.
+    asset_criticality : str
+        Criticality tier of the targeted asset: "low", "medium", "high",
+        or "critical".  Kept from the original model.
+    """
+
     alert_id: str
     attack_id: str
-    detection_confidence: float = 0.5
-    correlated_alert_count: int = 0
-    rule_false_positive_rate: Optional[float] = None
+    attempt_rate: float = 0.0
+    is_off_hours: bool = False
+    source_is_external: bool = True
+    consecutive_failures: int = 0
     asset_criticality: str = "medium"
-    is_expected_time: bool = True
-    baseline_deviation_score: float = 0.0
-
-    def get_confidence_level(self) -> ConfidenceLevel:
-        if self.detection_confidence >= 0.8:
-            return ConfidenceLevel.HIGH
-        if self.detection_confidence >= 0.5:
-            return ConfidenceLevel.MEDIUM
-        return ConfidenceLevel.LOW
 
 
 @dataclass
@@ -91,39 +105,31 @@ class ProbLogMitigationEngine:
     # ── Threat assessment ───────────────────────────────────────────────
 
     def assess_threat(self, alert_id: str, evidence: AlertEvidence) -> ThreatAssessment:
-        confidence_level = evidence.get_confidence_level().value
+        """
+        Build a ProbLog program from the brute-force evidence variables and
+        run exact inference to compute P(real_threat).
 
-        lines = ["% Threat assessment", ""]
+        Probabilistic facts
+        --------------------
+        Each evidence dimension is mapped to one or more ProbLog facts whose
+        probability is derived from the raw value via piecewise-linear
+        interpolation (``_interpolate``).  This avoids hard buckets and lets
+        every continuous value produce a distinct probability.
 
-        if confidence_level == "high":
-            lines.append("0.85::threat_real; 0.10::threat_uncertain; 0.05::threat_fp.")
-        elif confidence_level == "medium":
-            lines.append("0.50::threat_real; 0.35::threat_uncertain; 0.15::threat_fp.")
-        else:
-            lines.append("0.20::threat_real; 0.30::threat_uncertain; 0.50::threat_fp.")
+        Logical rules
+        -------------
+        The rules encode domain knowledge about when a brute-force attempt
+        should be considered a real threat:
 
-        if evidence.correlated_alert_count > 0:
-            lines.append("0.90::correlation_boost.")
-        if evidence.asset_criticality == "critical":
-            lines.append("0.85::asset_boost.")
-        elif evidence.asset_criticality == "high":
-            lines.append("0.70::asset_boost.")
-
-        lines.extend(["", "real_threat :- threat_real."])
-        if evidence.correlated_alert_count > 0:
-            lines.append("real_threat :- correlation_boost, threat_uncertain.")
-        if evidence.asset_criticality in ("high", "critical"):
-            lines.append("real_threat :- asset_boost, threat_uncertain.")
-
-        lines.extend([
-            "",
-            "query(real_threat).",
-            "query(threat_real).",
-            "query(threat_uncertain).",
-            "query(threat_fp).",
-        ])
-
-        results = _evaluate_problog("\n".join(lines))
+            real_threat :- high_rate, external_source.
+            real_threat :- medium_rate, off_hours, external_source.
+            real_threat :- medium_rate, asset_critical.
+            real_threat :- high_failures, external_source.
+            real_threat :- high_rate, off_hours.
+            real_threat :- high_failures, high_rate.
+        """
+        program = self._build_brute_force_program(evidence)
+        results = _evaluate_problog(program)
         threat_prob = results.get("real_threat", 0.0)
 
         if threat_prob >= 0.7:
@@ -138,13 +144,155 @@ class ProbLogMitigationEngine:
             threat_probability=round(threat_prob, 3),
             assessment=assessment_str,
             contributing_factors={
-                "detection_confidence": evidence.detection_confidence,
-                "confidence_level": confidence_level,
-                "correlated_alerts": evidence.correlated_alert_count,
+                "attempt_rate": evidence.attempt_rate,
+                "consecutive_failures": evidence.consecutive_failures,
+                "source_is_external": evidence.source_is_external,
+                "is_off_hours": evidence.is_off_hours,
                 "asset_criticality": evidence.asset_criticality,
                 "problog_results": {k: round(v, 4) for k, v in results.items()},
             },
         )
+
+    # ── ProbLog program builder ────────────────────────────────────────
+
+    @staticmethod
+    def _interpolate(
+        value: float,
+        knots: List[Tuple[float, float]],
+    ) -> float:
+        """
+        Piecewise-linear interpolation.
+
+        *knots* is a sorted list of ``(input_value, probability)`` pairs.
+        Values below the first knot clamp to its probability; values above
+        the last knot clamp to its probability.
+
+        Example::
+
+            _interpolate(12, [(0, 0.05), (10, 0.40), (30, 0.90)])
+            # → 0.40 + (12-10)/(30-10) * (0.90-0.40) = 0.45
+        """
+        if value <= knots[0][0]:
+            return knots[0][1]
+        if value >= knots[-1][0]:
+            return knots[-1][1]
+        for i in range(len(knots) - 1):
+            x0, y0 = knots[i]
+            x1, y1 = knots[i + 1]
+            if x0 <= value <= x1:
+                t = (value - x0) / (x1 - x0)
+                return y0 + t * (y1 - y0)
+        return knots[-1][1]
+
+    def _build_brute_force_program(self, evidence: AlertEvidence) -> str:
+        """
+        Generate the ProbLog program string for brute-force assessment.
+
+        Maps each evidence variable to probabilistic facts via calibrated
+        interpolation knots, then emits the threat-combination rules.
+        """
+        lines = [
+            f"% Brute-force threat assessment for {evidence.alert_id}",
+            f"% attempt_rate={evidence.attempt_rate} "
+            f"failures={evidence.consecutive_failures} "
+            f"external={evidence.source_is_external} "
+            f"off_hours={evidence.is_off_hours} "
+            f"asset={evidence.asset_criticality}",
+            "",
+        ]
+
+        # ── attempt_rate → high_rate / medium_rate ────────────────────
+        #
+        # Knots chosen empirically:
+        #   - < 5 req/min:  normal user retrying a password
+        #   - 5-15 req/min: suspicious, could be scripted
+        #   - 15-30 req/min: likely automated attack
+        #   - > 30 req/min: almost certainly automated
+        p_high_rate = self._interpolate(
+            evidence.attempt_rate,
+            [(0, 0.02), (5, 0.08), (15, 0.45), (30, 0.88), (60, 0.97)],
+        )
+        p_medium_rate = self._interpolate(
+            evidence.attempt_rate,
+            [(0, 0.05), (3, 0.25), (8, 0.70), (15, 0.88), (30, 0.80), (60, 0.65)],
+        )
+        lines.append(f"{p_high_rate:.4f}::high_rate.")
+        lines.append(f"{p_medium_rate:.4f}::medium_rate.")
+
+        # ── consecutive_failures → high_failures ──────────────────────
+        #
+        # Raw count of rule-110020 fires in the window.
+        # 5 failures already triggered rule 110021, so even small counts
+        # are meaningful.  20+ is very aggressive.
+        p_high_failures = self._interpolate(
+            evidence.consecutive_failures,
+            [(0, 0.03), (5, 0.20), (10, 0.55), (20, 0.88), (50, 0.97)],
+        )
+        lines.append(f"{p_high_failures:.4f}::high_failures.")
+
+        # ── source_is_external → external_source ─────────────────────
+        #
+        # External IPs have a much higher prior of being malicious.
+        # Internal IPs still get a small probability — an insider or
+        # compromised host is possible.
+        if evidence.source_is_external:
+            lines.append("0.95::external_source.")
+        else:
+            lines.append("0.15::external_source.")
+
+        # ── is_off_hours → off_hours ─────────────────────────────────
+        #
+        # Attacks outside business hours are more suspicious because
+        # legitimate users rarely attempt logins at 3 AM.
+        if evidence.is_off_hours:
+            lines.append("0.92::off_hours.")
+        else:
+            lines.append("0.10::off_hours.")
+
+        # ── asset_criticality → asset_critical ───────────────────────
+        #
+        # Higher-criticality assets lower the threshold for action.
+        p_asset = {
+            "critical": 0.93,
+            "high": 0.75,
+            "medium": 0.30,
+            "low": 0.10,
+        }.get(evidence.asset_criticality, 0.30)
+        lines.append(f"{p_asset:.2f}::asset_critical.")
+
+        # ── Threat combination rules ─────────────────────────────────
+        #
+        # Each rule encodes a plausible attack scenario:
+        #
+        #   1. Fast rate from the internet          → almost certainly real
+        #   2. Medium rate + off-hours + external   → suspicious timing
+        #   3. Medium rate + critical asset          → can't afford to wait
+        #   4. Many failures from the internet      → volume alone is telling
+        #   5. Fast rate at odd hours               → automated + timed
+        #   6. Many failures + fast rate            → sustained hammering
+        lines.extend([
+            "",
+            "% Threat combination rules",
+            "real_threat :- high_rate, external_source.",
+            "real_threat :- medium_rate, off_hours, external_source.",
+            "real_threat :- medium_rate, asset_critical.",
+            "real_threat :- high_failures, external_source.",
+            "real_threat :- high_rate, off_hours.",
+            "real_threat :- high_failures, high_rate.",
+            "",
+            "% Queries",
+            "query(real_threat).",
+            "query(high_rate).",
+            "query(medium_rate).",
+            "query(high_failures).",
+            "query(external_source).",
+            "query(off_hours).",
+            "query(asset_critical).",
+        ])
+
+        program = "\n".join(lines)
+        logger.debug("ProbLog program:\n%s", program)
+        return program
 
     # ── Defense selection ───────────────────────────────────────────────
 

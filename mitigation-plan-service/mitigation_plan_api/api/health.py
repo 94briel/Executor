@@ -21,7 +21,7 @@ async def health_check():
         "status": "healthy",
         "service": "mitigation-plan-service",
         "version": "1.0",
-        "reasoning_engine": "ProbLog (exact/DSharp)",
+        "reasoning_engine": "Deterministic (severity-based)",
         "ontology_loaded": ontology_loaded,
         "defense_count": stats.get("defense_count", 0),
         "attack_count": stats.get("attack_count", 0),

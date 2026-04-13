@@ -4,8 +4,8 @@
   "technique_commands": {
     "D3-FWRL": {
       "name": "Firewall Rule Modification",
-      "command": "firewall-drop600",
-      "description": "Block malicious IP addresses via iptables",
+      "command": "nginx-deny600",
+      "description": "Block malicious IP addresses at nginx L7 via deny directive + reload",
       "timeout_allowed": true,
       "default_timeout": 600
     },
@@ -45,7 +45,7 @@
   },
   "category_commands": {
     "Harden": {
-      "command": "firewall-drop600",
+      "command": "nginx-deny600",
       "description": "Default hardening action"
     },
     "Isolate": {
@@ -62,9 +62,9 @@
     }
   },
   "built_in_commands": {
-    "firewall-drop600": {
-      "name": "Firewall Drop",
-      "executable": "firewall-drop",
+    "nginx-deny600": {
+      "name": "Nginx Deny",
+      "executable": "nginx-deny",
       "timeout": 600
     },
     "host-deny600": {
@@ -99,7 +99,7 @@
     }
   },
   "category_fallbacks": {
-    "Harden": "firewall-drop600",
+    "Harden": "nginx-deny600",
     "Isolate": "host-deny600",
     "Evict": "disable-account600"
   }

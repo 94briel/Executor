@@ -1,6 +1,6 @@
-from typing import List, Dict, Optional, Any
+from typing import List, Optional
 from enum import Enum
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class CVSSSeverity(str, Enum):
@@ -23,38 +23,77 @@ def get_cvss_severity(score: float) -> CVSSSeverity:
     return CVSSSeverity.CRITICAL
 
 
+def rule_level_to_severity(rule_level: int) -> float:
+    """
+    Map Wazuh rule level (0-15) to CVSS-like severity (0.0-10.0).
+
+    Wazuh levels: https://documentation.wazuh.com/current/user-manual/ruleset/rules-classification.html
+      0       — ignored
+      1-3     — informational / low relevance
+      4-5     — low-priority event
+      6-7     — low-severity alert
+      8-9     — medium-severity alert
+      10-11   — high-severity alert
+      12-13   — high-impact event
+      14-15   — critical / attack in progress
+    """
+    if rule_level <= 0:
+        return 0.0
+    if rule_level <= 3:
+        return 2.0
+    if rule_level <= 5:
+        return 4.0
+    if rule_level <= 7:
+        return 5.5
+    if rule_level <= 9:
+        return 7.0
+    if rule_level <= 11:
+        return 8.0
+    if rule_level <= 13:
+        return 9.0
+    return 10.0
+
+
 # ── Request Models ──────────────────────────────────────────────────────────
 
-class AlertEvidenceRequest(BaseModel):
-    alert_id: str
-    detection_confidence: float = Field(0.5, ge=0.0, le=1.0)
-    correlated_alert_count: int = Field(0, ge=0)
-    rule_false_positive_rate: Optional[float] = Field(None, ge=0.0, le=1.0)
-    asset_criticality: str = "medium"
-    is_expected_time: bool = True
-    baseline_deviation_score: float = Field(0.0, ge=0.0)
-
-
 class MitigationPlanRequest(BaseModel):
-    attack_id: str = Field(..., json_schema_extra={"example": "T1059"})
-    severity: float = Field(..., ge=0.0, le=10.0, json_schema_extra={"example": 7.5})
+    """
+    Request to generate a mitigation plan.
+
+    Severity can be provided directly (CVSS 0-10) or derived automatically
+    from the Wazuh rule_level (0-15). If both are provided, the explicit
+    severity takes precedence.
+    """
+
+    attack_id: str = Field(..., json_schema_extra={"example": "T1110"})
+    severity: Optional[float] = Field(
+        None, ge=0.0, le=10.0,
+        description="CVSS severity (0-10). If omitted, derived from rule_level.",
+    )
+    rule_level: Optional[int] = Field(
+        None, ge=0, le=15,
+        description="Wazuh rule level (0-15). Used to derive severity if severity is not set.",
+    )
     auto_execute: bool = False
     max_defenses: int = Field(5, ge=1, le=25)
     excluded_categories: List[str] = Field(default_factory=list)
-    evidence: Optional[AlertEvidenceRequest] = None
-    probability_threshold: float = Field(0.5, ge=0.0, le=1.0)
+    source_ip: Optional[str] = Field(
+        None, description="Attacker source IP (passed to playbook variables)",
+    )
+    agent_name: Optional[str] = Field(
+        None, description="Wazuh agent name where the alert fired",
+    )
+
+    @model_validator(mode="after")
+    def derive_severity(self):
+        if self.severity is None and self.rule_level is not None:
+            self.severity = rule_level_to_severity(self.rule_level)
+        elif self.severity is None:
+            self.severity = 7.0  # default
+        return self
 
 
 # ── Response Models ─────────────────────────────────────────────────────────
-
-class ThreatAssessmentResponse(BaseModel):
-    alert_id: str
-    attack_id: str
-    threat_probability: float
-    assessment: str
-    recommendation: str
-    contributing_factors: Dict[str, Any] = {}
-
 
 class DefenseTechnique(BaseModel):
     technique_id: str
@@ -65,7 +104,7 @@ class DefenseTechnique(BaseModel):
     priority: int = 5
     requires_approval: bool = False
     source: str = "d3fend_ontology"
-    probability: Optional[float] = Field(None, ge=0.0, le=1.0)
+    score: Optional[float] = Field(None, ge=0.0, le=1.0)
 
 
 class PlaybookReadyDefense(BaseModel):
@@ -83,7 +122,7 @@ class MitigationPlanResponse(BaseModel):
     playbook_types: List[str]
     created_by: str
     severity: float
-    threat_assessment: Optional[ThreatAssessmentResponse] = None
+    severity_level: str
     defenses: List[DefenseTechnique]
     playbook_ready_defenses: List[PlaybookReadyDefense]
 

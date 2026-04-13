@@ -19,7 +19,7 @@ from mitigation_plan_api.core.config import D3FEND_OWL_PATH
 from mitigation_plan_api.core.dependencies import set_planner
 
 from mitigation_plan_api.services.ontology_manager import D3FENDOntologyManager
-from mitigation_plan_api.services.problog_engine import ProbLogMitigationEngine
+from mitigation_plan_api.services.defense_selector import DeterministicDefenseSelector
 from mitigation_plan_api.services.planner import D3FENDPlanner
 
 logging.basicConfig(
@@ -41,11 +41,11 @@ async def lifespan(app: FastAPI):
         f"{stats['attack_count']} attacks, {stats['mapping_count']} mappings"
     )
 
-    engine = ProbLogMitigationEngine(ontology_manager=ontology)
+    engine = DeterministicDefenseSelector(ontology_manager=ontology)
     planner = D3FENDPlanner(ontology_manager=ontology, engine=engine)
     set_planner(planner)
 
-    logger.info("Reasoning: ProbLog (exact inference with DSharp)")
+    logger.info("Reasoning: Deterministic defense selector (severity-based)")
     logger.info("Mitigation Plan Service ready")
 
     yield
@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Mitigation Plan Service",
-    description="D3FEND + ProbLog probabilistic threat assessment and defense selection",
+    description="D3FEND ontology-driven defense selection and CACAO playbook generation",
     version="1.0",
     lifespan=lifespan,
     docs_url=None,
