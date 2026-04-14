@@ -96,7 +96,6 @@ services:
       - AGENT_MAPPINGS_CONFIG=/app/data/agent_mappings.json
       - AR_SCRIPTS_DIR=/app/ar-scripts
     volumes:
-      - ./data:/app/data
       - agent_manager_logs:/app/logs
       - ar_scripts:/app/ar-scripts
     restart: unless-stopped
