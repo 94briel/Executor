@@ -1,0 +1,412 @@
+openapi: 3.0.3
+info:
+  title: Mitigation Plan Service
+  description: D3FEND ontology-driven defense selection and CACAO playbook generation
+  version: "1.0"
+servers:
+  - url: https://executor.ancile.ready-lab.duckdns.org/mitigation-plan
+    description: Mitigation Plan Server
+  - url: http://mitigation-plan
+    description: Internal Domain
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  schemas:
+    MitigationPlanRequest:
+      type: object
+      required:
+        - attack_id
+      properties:
+        attack_id:
+          type: string
+          description: "MITRE ATT&CK technique ID"
+          example: "T1110"
+        severity:
+          type: number
+          minimum: 0.0
+          maximum: 10.0
+          description: "CVSS severity (0-10). If omitted, derived from rule_level."
+          example: 7.5
+        rule_level:
+          type: integer
+          minimum: 0
+          maximum: 15
+          description: "Wazuh rule level (0-15). Used to derive severity if severity is not set."
+          example: 10
+        auto_execute:
+          type: boolean
+          default: false
+        max_defenses:
+          type: integer
+          default: 5
+          minimum: 1
+          maximum: 25
+        excluded_categories:
+          type: array
+          items:
+            type: string
+        source_ip:
+          type: string
+          description: "Attacker source IP (passed to playbook variables)"
+        agent_name:
+          type: string
+          description: "Wazuh agent name where the alert fired"
+      example:
+        attack_id: "T1110"
+        rule_level: 10
+        max_defenses: 5
+    DefenseTechnique:
+      type: object
+      required:
+        - technique_id
+        - name
+        - category
+      properties:
+        technique_id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        effectiveness:
+          type: integer
+          default: 70
+        priority:
+          type: integer
+          default: 5
+        requires_approval:
+          type: boolean
+          default: false
+        source:
+          type: string
+          default: "d3fend_ontology"
+        score:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+    PlaybookReadyDefense:
+      type: object
+      required:
+        - technique_id
+        - name
+      properties:
+        technique_id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+          default: "Harden"
+        description:
+          type: string
+    MitigationPlanResponse:
+      type: object
+      required:
+        - id
+        - name
+        - created
+        - modified
+        - severity
+        - severity_level
+        - defenses
+        - playbook_ready_defenses
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        created:
+          type: string
+        modified:
+          type: string
+        playbook_types:
+          type: array
+          items:
+            type: string
+        created_by:
+          type: string
+        severity:
+          type: number
+        severity_level:
+          type: string
+          enum: ["None", "Low", "Medium", "High", "Critical"]
+        defenses:
+          type: array
+          items:
+            $ref: '#/components/schemas/DefenseTechnique'
+        playbook_ready_defenses:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaybookReadyDefense'
+    OntologyStatsResponse:
+      type: object
+      properties:
+        total_triples:
+          type: integer
+        ontology_hash:
+          type: string
+        last_loaded:
+          type: string
+        defense_count:
+          type: integer
+        attack_count:
+          type: integer
+        mapping_count:
+          type: integer
+
+paths:
+  /health:
+    get:
+      summary: Health Check
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  service:
+                    type: string
+                  version:
+                    type: string
+                  reasoning_engine:
+                    type: string
+                  ontology_loaded:
+                    type: boolean
+                  defense_count:
+                    type: integer
+                  attack_count:
+                    type: integer
+                  mapping_count:
+                    type: integer
+                  plan_count:
+                    type: integer
+                  timestamp:
+                    type: string
+
+  /api/v1/ontology/stats:
+    get:
+      summary: Get ontology statistics
+      tags:
+        - Ontology
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OntologyStatsResponse'
+
+  /api/v1/ontology/reload:
+    post:
+      summary: Reload the D3FEND ontology
+      tags:
+        - Ontology
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  stats:
+                    $ref: '#/components/schemas/OntologyStatsResponse'
+
+  /api/v1/defenses:
+    get:
+      summary: List all D3FEND defensive techniques
+      tags:
+        - Ontology
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  defenses:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        category:
+                          type: string
+                        parent:
+                          type: string
+
+  /api/v1/attacks:
+    get:
+      summary: List all attack techniques with D3FEND mappings
+      tags:
+        - Ontology
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  attacks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+
+  /api/v1/mappings:
+    get:
+      summary: Get defense-to-attack mappings
+      tags:
+        - Ontology
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  attacks_covered:
+                    type: integer
+                  by_attack:
+                    type: object
+
+  /api/v1/mappings/attacks:
+    get:
+      summary: List attacks with their mapped defenses
+      tags:
+        - Ontology
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  attacks:
+                    type: array
+                    items:
+                      type: string
+                  sample:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        defense:
+                          type: string
+                        attack:
+                          type: string
+
+  /api/v1/defenses/{attack_id}:
+    get:
+      summary: Get ranked defenses for a specific attack
+      tags:
+        - Planning
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: attack_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: "MITRE ATT&CK technique ID"
+        - name: severity
+          in: query
+          schema:
+            type: number
+            default: 7.0
+            minimum: 0
+            maximum: 10
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  attack_id:
+                    type: string
+                  attack_name:
+                    type: string
+                  severity:
+                    type: number
+                  severity_level:
+                    type: string
+                  defenses:
+                    type: array
+                    items:
+                      type: object
+                  total:
+                    type: integer
+
+  /api/v1/plan:
+    post:
+      summary: Generate a full mitigation plan
+      description: >
+        Creates a mitigation plan with D3FEND defense selection.
+        Severity can be provided directly (CVSS 0-10) or derived from
+        the Wazuh rule_level (0-15). The response includes
+        `playbook_ready_defenses` formatted for the Playbook Service's
+        `POST /api/v1/playbooks/generate` endpoint.
+      tags:
+        - Planning
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MitigationPlanRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MitigationPlanResponse'

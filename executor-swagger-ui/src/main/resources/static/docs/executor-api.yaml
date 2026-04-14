@@ -4,10 +4,10 @@ info:
   description: Executes CACAO playbooks via Wazuh Active Response
   version: "1.0"
 servers:
+  - url: http://localhost:8003
+    description: Local development
   - url: https://executor.ancile.ready-lab.duckdns.org/executor
     description: Executor Server
-  - url: http://executor
-    description: Internal Domain
 components:
   securitySchemes:
     ApiKeyAuth:

@@ -149,10 +149,10 @@ class RollbackManager:
     
     # Commands that support rollback and their rollback method
     ROLLBACK_COMMANDS = {
-        "firewall-drop": {
+        "nginx-deny": {
             "reversible": True,
             "method": "timeout_zero",  # Send with timeout=0 to remove
-            "description": "Removes iptables/netsh firewall rule"
+            "description": "Removes `deny <ip>;` line from nginx blocklist and reloads nginx"
         },
         "host-deny": {
             "reversible": True,
@@ -472,8 +472,90 @@ class WazuhCommandMappings:
         return self._mappings
 
 
-# Global singleton instance
+class AgentMappings:
+    """
+    Loads and manages the agent-to-asset inventory.
+
+    This singleton maps agent names to their monitored assets
+    (containers, services) and AR capabilities.
+
+    Supports two sources:
+    - Agent Manager Service (preferred, if AGENT_MANAGER_URL is set)
+    - Static JSON file (fallback)
+    """
+
+    _instance = None
+    _mappings: Optional[Dict[str, Any]] = None
+    _loaded: bool = False
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def load(self, config_path: str) -> None:
+        """Load agent mappings from config file (static fallback)."""
+        path = Path(config_path)
+
+        if not path.exists():
+            logger.warning(f"Agent mappings file not found: {path}. Agent asset enrichment disabled.")
+            self._mappings = {"agents": {}}
+            self._loaded = True
+            return
+
+        logger.info(f"Loading agent mappings from {path}")
+
+        with open(path, 'r') as f:
+            self._mappings = json.load(f)
+
+        self._loaded = True
+        agent_count = len(self._mappings.get("agents", {}))
+        logger.info(f"Loaded {agent_count} agent mapping(s) from file")
+
+    async def load_from_service(self, agent_manager_url: str, api_key: str) -> bool:
+        """
+        Load agent mappings from the Agent Manager Service.
+        Falls back to static file if the service is unavailable.
+        Returns True if successful, False otherwise.
+        """
+        from executor_api.core.clients import AgentManagerClient
+
+        client = AgentManagerClient(agent_manager_url, api_key)
+        data = await client.get_agent_mappings()
+
+        if data and "agents" in data:
+            self._mappings = data
+            self._loaded = True
+            agent_count = len(data.get("agents", {}))
+            logger.info(f"Loaded {agent_count} agent mapping(s) from Agent Manager Service")
+            return True
+
+        logger.warning("Failed to load from Agent Manager Service, using file-based mappings")
+        return False
+
+    def get_agent(self, agent_name: str) -> Optional[Dict[str, Any]]:
+        """Get mapping for a specific agent by name."""
+        if not self._loaded:
+            return None
+        return self._mappings.get("agents", {}).get(agent_name)
+
+    def get_monitored_containers(self, agent_name: str) -> List[str]:
+        """Get the list of containers an agent monitors."""
+        agent = self.get_agent(agent_name)
+        if not agent:
+            return []
+        return agent.get("monitored_assets", {}).get("containers", [])
+
+    def get_all(self) -> Dict[str, Any]:
+        """Get all agent mappings."""
+        if not self._loaded:
+            return {}
+        return self._mappings
+
+
+# Global singleton instances
 command_mappings = WazuhCommandMappings()
+agent_mappings = AgentMappings()
 
 
 def get_wazuh_command_for_defense(d3fend_id: str, category: str = None) -> Dict[str, Any]:
@@ -542,6 +624,7 @@ class WazuhExecutor:
         self._token_expiry: Optional[datetime] = None
         self._client: Optional[httpx.AsyncClient] = None
         self._lock = asyncio.Lock()
+        self._id_to_name: Dict[str, str] = {}  # agent ID → agent name cache
     
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create HTTP client with connection pooling."""
@@ -767,6 +850,9 @@ class WazuhExecutor:
         all_agents = await self.get_agents()
         name_to_id = {a["name"]: a["id"] for a in all_agents if "name" in a and "id" in a}
 
+        # Update reverse cache (ID → name) for asset enrichment
+        self._id_to_name = {a["id"]: a["name"] for a in all_agents if "name" in a and "id" in a}
+
         ids = []
         not_found = []
         for name in names:
@@ -872,10 +958,25 @@ class WazuhExecutor:
                 duration_ms=0
             )
         
+        # Enrich arguments from agent mappings when not explicitly provided
+        enriched_args = list(arguments) if arguments else []
+        if not enriched_args:
+            for aid in agent_list:
+                agent_name = self._id_to_name.get(str(aid))
+                if agent_name:
+                    containers = agent_mappings.get_monitored_containers(agent_name)
+                    if containers:
+                        enriched_args = containers
+                        logger.info(
+                            f"Enriched '{command}' args from agent mapping "
+                            f"'{agent_name}': {containers}"
+                        )
+                    break  # use the first agent's mapping
+
         # Build request body per Wazuh API spec
         request_body = {
             "command": command,
-            "arguments": arguments or [],
+            "arguments": enriched_args,
             "alert": alert or {}
         }
         
@@ -1380,7 +1481,7 @@ class WazuhExecutor:
         if not command_name:
             # Try to extract from URL-style command
             if "/active-response" in command:
-                command_name = data.get("command") or "firewall-drop"
+                command_name = data.get("command") or "nginx-deny"
             else:
                 command_name = command.split()[1] if " " in command else command
         

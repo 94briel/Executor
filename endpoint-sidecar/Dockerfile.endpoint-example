@@ -1,0 +1,90 @@
+# ============================================================================
+# Example Dockerfile for a monitored endpoint container with:
+#   - Wazuh agent
+#   - ANCILE capability-sync sidecar
+#   - supervisord as process manager
+#
+# Adapt this to your actual base image and application.
+# ============================================================================
+
+FROM ubuntu:22.04
+
+ARG WAZUH_VERSION=4.7.2
+ARG WAZUH_MANAGER_IP=192.168.11.2
+
+# ── System dependencies ──────────────────────────────────────────────
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl \
+        gnupg \
+        apt-transport-https \
+        supervisor \
+        ca-certificates \
+        tar \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Install Wazuh Agent ──────────────────────────────────────────────
+# See: https://documentation.wazuh.com/current/installation-guide/wazuh-agent/
+
+RUN curl -s https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --dearmor -o /usr/share/keyrings/wazuh.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" \
+       > /etc/apt/sources.list.d/wazuh.list \
+    && apt-get update \
+    && WAZUH_MANAGER="${WAZUH_MANAGER_IP}" apt-get install -y wazuh-agent=${WAZUH_VERSION}-* \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Wazuh Agent File Structure (reference) ───────────────────────────
+#
+# /var/ossec/
+#   bin/
+#     wazuh-control          Control script (start / stop / restart / status)
+#     wazuh-agentd           Agent daemon
+#     wazuh-execd            Executes AR commands received from the manager
+#     wazuh-syscheckd        File integrity monitoring daemon
+#     wazuh-logcollector     Log collection daemon
+#   etc/
+#     ossec.conf             Agent configuration (server address, log sources, etc.)
+#     client.keys            Agent registration keys
+#     shared/                Group configuration pushed from manager
+#   active-response/
+#     bin/                   ** AR scripts live here **
+#       firewall-drop        Built-in: iptables block
+#       host-deny            Built-in: /etc/hosts.deny
+#       disable-account      Built-in: disable OS account
+#       route-null           Built-in: null-route IP
+#       restart-wazuh        Built-in: restart agent
+#       <custom-scripts>     Your custom AR scripts go here
+#   logs/
+#     ossec.log              Main agent log
+#     active-responses.log   AR execution log
+#   queue/                   Internal message queues
+#   var/                     Runtime state (PID files, etc.)
+
+# ── Install ANCILE capability-sync sidecar ───────────────────────────
+
+COPY ancile-capability-sync.sh /opt/ancile/ancile-capability-sync.sh
+RUN chmod +x /opt/ancile/ancile-capability-sync.sh
+
+# ── supervisord configuration ────────────────────────────────────────
+
+COPY supervisord.conf /etc/supervisor/conf.d/ancile.conf
+
+# ── Custom AR scripts (bake in at build time if available) ───────────
+# If you have custom scripts, copy them here. The sidecar will also
+# download updated scripts at runtime from the Agent Manager.
+#
+# COPY ar-scripts/ /var/ossec/active-response/bin/
+# RUN chmod 750 /var/ossec/active-response/bin/* && \
+#     chown root:wazuh /var/ossec/active-response/bin/*
+
+# ── Environment variables ────────────────────────────────────────────
+# Override at runtime via docker run -e or docker-compose environment.
+
+ENV AGENT_NAME=""
+ENV AGENT_MANAGER_URL=""
+ENV API_KEY="demo-key"
+ENV POLL_INTERVAL="60"
+
+# ── Entrypoint ───────────────────────────────────────────────────────
+
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/ancile.conf"]

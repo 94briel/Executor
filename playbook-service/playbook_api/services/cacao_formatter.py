@@ -598,6 +598,10 @@ class CACAOFormatter:
         
         The SOAR system acts as the agent that executes commands.
         """
+        address = {"url": [self.wazuh_config["manager_url"]]}
+        if "manager_ip" in self.wazuh_config:
+            address["ipv4"] = [self.wazuh_config["manager_ip"]]
+
         return {
             self._soar_agent_id: AgentTarget(
                 type=AgentTargetType.HTTP_API,
@@ -606,6 +610,7 @@ class CACAOFormatter:
                 http_url=self.wazuh_config["manager_url"],
                 http_auth_type="bearer",
                 token=variable_reference("wazuh_api_token"),
+                address=address,
                 category=[SecurityCategoryType.SOAR.value]
             )
         }

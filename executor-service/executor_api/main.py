@@ -15,10 +15,10 @@ from executor_api.api.agents import router as agents_router
 from executor_api.api.commands import router as commands_router
 from executor_api.api.health import router as health_router
 
-from executor_api.core.config import WAZUH_COMMANDS_CONFIG
+from executor_api.core.config import WAZUH_COMMANDS_CONFIG, AGENT_MAPPINGS_CONFIG, AGENT_MANAGER_URL, DEFAULT_API_KEY
 from executor_api.core.dependencies import wazuh_config, set_wazuh_executor
 
-from executor_api.services.wazuh_executor import WazuhExecutor, command_mappings
+from executor_api.services.wazuh_executor import WazuhExecutor, command_mappings, agent_mappings
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
@@ -41,6 +41,15 @@ async def lifespan(app: FastAPI):
         logger.info("Command mappings loaded successfully")
     except FileNotFoundError as e:
         raise RuntimeError(f"Command mappings file not found: {e}.") from e
+
+    # Try loading agent mappings from Agent Manager Service first, fall back to file
+    if AGENT_MANAGER_URL:
+        loaded = await agent_mappings.load_from_service(AGENT_MANAGER_URL, DEFAULT_API_KEY)
+        if not loaded:
+            agent_mappings.load(AGENT_MAPPINGS_CONFIG)
+    else:
+        agent_mappings.load(AGENT_MAPPINGS_CONFIG)
+    logger.info("Agent mappings loaded successfully")
     
     try:
         health = await wazuh_executor_instance.health_check()

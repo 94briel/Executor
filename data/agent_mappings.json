@@ -1,0 +1,26 @@
+{
+  "version": "1.0.0",
+  "description": "Agent-to-asset inventory from Agent Manager Service",
+  "agents": {
+    "ready-ancile": {
+      "description": "Auto-discovered from Wazuh (ubuntu)",
+      "monitored_assets": {},
+      "capabilities": []
+    },
+    "api-gateway-nginx": {
+      "description": "Auto-discovered from Wazuh (ubuntu)",
+      "monitored_assets": {},
+      "capabilities": []
+    },
+    "api-gateway-mongo-db": {
+      "description": "Auto-discovered from Wazuh (ubuntu)",
+      "monitored_assets": {},
+      "capabilities": []
+    },
+    "api-gateway-spring-boot": {
+      "description": "Auto-discovered from Wazuh (ubuntu)",
+      "monitored_assets": {},
+      "capabilities": []
+    }
+  }
+}

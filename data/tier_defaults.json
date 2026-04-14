@@ -1,0 +1,50 @@
+{
+  "version": "1.0.0",
+  "description": "Default tier profiles for the three-level agent hierarchy. AR capabilities start empty -- configure via PUT /api/v1/tiers/{tier}.",
+  "tiers": {
+    "workload": {
+      "description": "Tier 1 -- Workload-level agent. Monitors individual containers (or pods, functions) where microservices run. Scope: application logs and workload filesystem.",
+      "default_ar_capabilities": [],
+      "wazuh_group_name": "ancile-workload",
+      "monitoring_config": {
+        "log_collection": [
+          {"description": "Application logs from the monitored workload (path depends on the specific service)"},
+          {"description": "Workload filesystem change events"}
+        ],
+        "syscheck_paths": [],
+        "syscollector": {"enabled": true, "interval": "12h"}
+      },
+      "absorbs_tier": null
+    },
+    "virtual_env": {
+      "description": "Tier 2 -- Virtual environment agent. Monitors the VM where containers run. Scope: container engine logs (Docker/Podman daemon lifecycle), OS network traffic, VM environment and system logs.",
+      "default_ar_capabilities": [],
+      "wazuh_group_name": "ancile-virtual-env",
+      "monitoring_config": {
+        "log_collection": [
+          {"description": "Container engine logs (e.g. Docker daemon: container start/stop/restart, image pull events)"},
+          {"description": "OS network traffic logs (packet flow in/out of the VM)"},
+          {"description": "VM system and environment logs (auth, syslog, kernel)"}
+        ],
+        "syscheck_paths": ["/etc", "/usr/bin", "/usr/sbin"],
+        "syscollector": {"enabled": true, "interval": "1h"}
+      },
+      "absorbs_tier": null
+    },
+    "compute_host": {
+      "description": "Tier 3 -- Physical host agent. Monitors the physical server. Scope: hypervisor logs (VirtualBox, Proxmox, VMware, etc.), host-level network traffic, host system logs. Absorbs virtual_env responsibilities when there is no VM layer.",
+      "default_ar_capabilities": [],
+      "wazuh_group_name": "ancile-compute-host",
+      "monitoring_config": {
+        "log_collection": [
+          {"description": "Hypervisor logs (VirtualBox, Proxmox, VMware -- path depends on the hypervisor platform)"},
+          {"description": "Host-level network traffic logs"},
+          {"description": "Host system and auth logs"}
+        ],
+        "syscheck_paths": ["/etc", "/usr/bin", "/usr/sbin", "/boot"],
+        "syscollector": {"enabled": true, "interval": "1h"}
+      },
+      "absorbs_tier": null
+    }
+  }
+}
