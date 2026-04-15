@@ -24,6 +24,14 @@ class ExecutionRequest(BaseModel):
     priority: ExecutionPriority = Field(default=ExecutionPriority.MEDIUM)
     context: Optional[Dict[str, Any]] = Field(default={}, description="Additional runtime context")
 
+class PipelineExecutionRequest(BaseModel):
+    """Request to run the full ANCILE pipeline: D3FEND reasoning -> CACAO playbook generation -> execution."""
+    attack_id: str = Field(..., description="MITRE ATT&CK technique ID (e.g. T1110.001)")
+    rule_level: int = Field(..., description="Wazuh rule level (0-15)")
+    affected_agents: List[str] = Field(..., description="Target agent names")
+    priority: ExecutionPriority = Field(default=ExecutionPriority.HIGH)
+    context: Optional[Dict[str, Any]] = Field(default={}, description="Runtime context (client_ip, etc.)")
+
 class DirectExecutionRequest(BaseModel):
     """Request to execute a command directly without a playbook."""
     command: str = Field(..., description="Wazuh active response command")

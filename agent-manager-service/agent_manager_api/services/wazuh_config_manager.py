@@ -320,7 +320,7 @@ class CapabilityCatalog:
                         "source": "wazuh-commands-config"
                     }
             logger.info(f"Capability catalog: {len(self._catalog)} entries after loading {config_path}")
-        except FileNotFoundError:
+        except (FileNotFoundError, IsADirectoryError):
             logger.warning(f"Commands config not found at {config_path}, using defaults only")
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON in commands config {config_path}: {e}")

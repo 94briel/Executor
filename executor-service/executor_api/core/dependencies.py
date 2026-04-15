@@ -1,7 +1,7 @@
 import os
 from fastapi import Header, Depends
-from executor_api.core.config import DEFAULT_API_KEY, DEFAULT_ELEVATED_KEY, PLAYBOOK_SERVICE_URL, WAZUH_MANAGER_URL, WAZUH_API_USER, WAZUH_API_PASSWORD, WAZUH_VERIFY_SSL
-from executor_api.core.clients import PlaybookServiceClient
+from executor_api.core.config import DEFAULT_API_KEY, DEFAULT_ELEVATED_KEY, PLAYBOOK_SERVICE_URL, WAZUH_MANAGER_URL, WAZUH_API_USER, WAZUH_API_PASSWORD, WAZUH_VERIFY_SSL, MITIGATION_PLAN_URL
+from executor_api.core.clients import PlaybookServiceClient, MitigationPlanClient
 
 from executor_api.services.wazuh_executor import WazuhExecutor, WazuhConfig
 
@@ -35,3 +35,6 @@ async def get_wazuh_executor() -> WazuhExecutor:
 def set_wazuh_executor(executor: WazuhExecutor):
     global wazuh_executor
     wazuh_executor = executor
+
+def get_mitigation_plan_client(api_key: str = Depends(verify_api_key)) -> MitigationPlanClient:
+    return MitigationPlanClient(MITIGATION_PLAN_URL, api_key)

@@ -63,10 +63,13 @@ services:
       - WAZUH_VERIFY_SSL=${WAZUH_VERIFY_SSL:-false}
       - WAZUH_COMMANDS_CONFIG=/app/data/wazuh_commands.json
       - AGENT_MANAGER_URL=${AGENT_MANAGER_URL:-http://agent-manager:8004}
+      - MITIGATION_PLAN_URL=${MITIGATION_PLAN_URL:-http://mitigation-plan:8001}
     volumes:
       - executor_logs:/app/logs
     depends_on:
       playbook:
+        condition: service_healthy
+      mitigation-plan:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:

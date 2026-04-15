@@ -1,12 +1,14 @@
+import json
 import uuid
 import logging
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Query
 
-from executor_api.schemas.executor_dto import ExecutionRequest, DirectExecutionRequest, ExecutionResponse, ExecutionStatus
+from executor_api.schemas.executor_dto import ExecutionRequest, DirectExecutionRequest, PipelineExecutionRequest, ExecutionResponse, ExecutionStatus
 from executor_api.core.storage import executions
-from executor_api.core.dependencies import verify_api_key, verify_elevated_api_key, get_playbook_client, get_wazuh_executor, PlaybookServiceClient
+from executor_api.core.dependencies import verify_api_key, verify_elevated_api_key, get_playbook_client, get_mitigation_plan_client, get_wazuh_executor, PlaybookServiceClient
+from executor_api.core.clients import MitigationPlanClient
 
 from executor_api.services.wazuh_executor import WazuhExecutor, WazuhAPIError, WazuhAgentNotFoundError
 
@@ -113,6 +115,108 @@ async def create_execution(
         playbook_id=request.playbook_id,
         playbook_name=playbook.get("name"),
         created_at=execution["created_at"]
+    )
+
+@router.post("/executions/pipeline", response_model=ExecutionResponse, tags=["Executions"])
+async def pipeline_execution(
+    request: PipelineExecutionRequest,
+    background_tasks: BackgroundTasks,
+    playbook_client: PlaybookServiceClient = Depends(get_playbook_client),
+    mitigation_client: MitigationPlanClient = Depends(get_mitigation_plan_client),
+    executor: WazuhExecutor = Depends(get_wazuh_executor),
+    api_key: str = Depends(verify_api_key)
+):
+    """
+    Full ANCILE pipeline: D3FEND reasoning -> CACAO playbook generation -> execution.
+
+    1. Calls Mitigation Plan Service with attack_id + rule_level
+    2. Calls Playbook Service to generate a CACAO playbook from the defenses
+    3. Executes the generated playbook via Wazuh API
+    """
+    # Step 1: Get mitigation plan (D3FEND reasoning)
+    logger.info(f"Pipeline: getting mitigation plan for {request.attack_id} (rule_level={request.rule_level})")
+    plan = await mitigation_client.get_plan(
+        attack_id=request.attack_id,
+        rule_level=request.rule_level,
+    )
+
+    if not plan:
+        raise HTTPException(status_code=502, detail="Mitigation Plan Service unavailable or returned no plan")
+
+    playbook_ready = plan.get("playbook_ready_defenses", [])
+    if not playbook_ready:
+        raise HTTPException(status_code=422, detail=f"No playbook-ready defenses found for {request.attack_id}")
+
+    # Filter to only defenses with a direct command mapping in wazuh_commands.json
+    from executor_api.core.config import WAZUH_COMMANDS_CONFIG
+    with open(WAZUH_COMMANDS_CONFIG) as f:
+        commands_config = json.load(f)
+    executable_techniques = set(commands_config.get("technique_commands", {}).keys())
+    executable_defenses = [d for d in playbook_ready if d["technique_id"] in executable_techniques]
+    if not executable_defenses:
+        executable_defenses = playbook_ready  # fallback: use all if none match
+
+    logger.info(
+        f"Pipeline: {len(playbook_ready)} D3FEND defenses found, "
+        f"{len(executable_defenses)} have command mappings: "
+        f"{[d['technique_id'] for d in executable_defenses]}"
+    )
+
+    # Step 2: Generate CACAO playbook from executable defenses only
+    playbook = await playbook_client.generate_playbook(
+        name=f"Auto: {plan.get('name', request.attack_id)}",
+        description=f"Auto-generated for {request.attack_id} (rule_level={request.rule_level})",
+        severity=plan.get("severity", 7.0),
+        priority=plan.get("severity", 7.0),
+        defenses=executable_defenses,
+    )
+
+    if not playbook:
+        raise HTTPException(status_code=502, detail="Playbook Service failed to generate playbook")
+
+    playbook_id = playbook.get("id", "unknown")
+    logger.info(f"Pipeline: generated playbook {playbook_id}")
+
+    # Step 3: Queue execution (reuses existing background task)
+    execution_id = f"exec--{uuid.uuid4()}"
+
+    execution = {
+        "execution_id": execution_id,
+        "playbook_id": playbook_id,
+        "playbook_name": playbook.get("name", "Auto-generated"),
+        "playbook": playbook,
+        "affected_agents": request.affected_agents,
+        "priority": request.priority.value,
+        "dry_run": False,
+        "context": request.context or {},
+        "status": ExecutionStatus.QUEUED.value,
+        "created_at": datetime.utcnow().isoformat() + "Z",
+        "start_time": None,
+        "end_time": None,
+        "steps_completed": 0,
+        "steps_total": len(playbook.get("workflow", {}).get("steps", {})),
+        "results": {},
+        "pipeline": {
+            "attack_id": request.attack_id,
+            "rule_level": request.rule_level,
+            "plan_id": plan.get("id"),
+            "total_defenses": len(playbook_ready),
+            "executable_defenses": len(executable_defenses),
+            "techniques": [d["technique_id"] for d in executable_defenses],
+        },
+    }
+
+    executions[execution_id] = execution
+    background_tasks.add_task(execute_playbook_async, execution_id, executor)
+    logger.info(f"Pipeline: queued execution {execution_id} for playbook {playbook_id}")
+
+    return ExecutionResponse(
+        execution_id=execution_id,
+        status="queued",
+        message=f"Pipeline execution queued: {len(executable_defenses)}/{len(playbook_ready)} executable defenses -> playbook {playbook_id}",
+        playbook_id=playbook_id,
+        playbook_name=playbook.get("name"),
+        created_at=execution["created_at"],
     )
 
 @router.post("/executions/direct", tags=["Executions"])

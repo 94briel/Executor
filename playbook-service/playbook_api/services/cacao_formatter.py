@@ -813,7 +813,7 @@ class CACAOFormatter:
         lookup_source = "technique"
         
         if wazuh_mapping is None:
-            wazuh_mapping = self._category_commands.get(category.lower())
+            wazuh_mapping = self._category_commands.get(category) or self._category_commands.get(category.capitalize())
             lookup_source = "category"
         
         if wazuh_mapping is None:

@@ -157,8 +157,8 @@ class D3FENDOntologyManager:
             ("kb-article", "?def d3f:kb-article ?article . ?atk d3f:kb-article ?article"),
             (
                 "via-artifact",
-                "?def d3f:produces|d3f:modifies|d3f:analyzes ?art . "
-                "?atk d3f:accesses|d3f:modifies ?art",
+                "?def d3f:produces|d3f:modifies|d3f:analyzes|d3f:strengthens|d3f:hardens|d3f:uses|d3f:filters|d3f:monitors|d3f:isolates|d3f:disables|d3f:deletes|d3f:restricts|d3f:spoofs|d3f:regenerates|d3f:restores|d3f:maps ?art . "
+                "?atk d3f:accesses|d3f:modifies|d3f:produces|d3f:uses ?art",
             ),
         ]
 

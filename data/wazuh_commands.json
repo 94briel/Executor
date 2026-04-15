@@ -9,6 +9,13 @@
       "timeout_allowed": true,
       "default_timeout": 600
     },
+    "D3-ANET": {
+      "name": "Authentication Event Thresholding",
+      "command": "nginx-deny600",
+      "description": "Block source IP after authentication attempt threshold exceeded",
+      "timeout_allowed": true,
+      "default_timeout": 600
+    },
     "D3-NI": {
       "name": "Network Isolation",
       "command": "host-deny600",
