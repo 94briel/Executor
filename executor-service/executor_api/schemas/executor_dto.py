@@ -1,4 +1,3 @@
-import os
 from enum import Enum
 from typing import Optional, Dict, Any, List
 from pydantic import BaseModel, Field
@@ -18,17 +17,14 @@ class ExecutionStatus(str, Enum):
     CANCELLED = "cancelled"
 
 class ExecutionRequest(BaseModel):
-    """Request to execute a playbook."""
-    playbook_id: str = Field(..., description="Playbook ID from Playbook Service")
+    """Request to execute a pre-built CACAO playbook."""
+    playbook: Dict[str, Any] = Field(..., description="Full CACAO v2 playbook from the Playbook Service")
     affected_agents: List[str] = Field(..., description="Target agent names (e.g. wazuh-agent1)")
     priority: ExecutionPriority = Field(default=ExecutionPriority.MEDIUM)
-
-class PipelineExecutionRequest(BaseModel):
-    """Request to run the full ANCILE pipeline: D3FEND reasoning -> CACAO playbook generation -> execution."""
-    attack_id: str = Field(..., description="MITRE ATT&CK technique ID (e.g. T1110.001)")
-    rule_level: int = Field(..., description="Wazuh rule level (0-15)")
-    affected_agents: List[str] = Field(..., description="Target agent names")
-    priority: ExecutionPriority = Field(default=ExecutionPriority.HIGH)
+    context: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Runtime context for CACAO variable resolution (e.g. client_ip, target_user)",
+    )
 
 class DirectExecutionRequest(BaseModel):
     """Request to execute a command directly without a playbook."""

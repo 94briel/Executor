@@ -17,6 +17,7 @@ services:
       - WAZUH_INDEXER_USER=${WAZUH_INDEXER_USER:-admin}
       - WAZUH_INDEXER_PASSWORD=${WAZUH_INDEXER_PASSWORD}
       - WAZUH_VERIFY_SSL=${WAZUH_VERIFY_SSL:-false}
+      - WAZUH_COMMANDS_CONFIG=/app/data/wazuh_commands.json
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
@@ -56,21 +57,14 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - API_KEY=${API_KEY:-demo-key}
       - ELEVATED_API_KEYS=${ELEVATED_API_KEYS:-demo-elevated-key}
-      - PLAYBOOK_SERVICE_URL=${PLAYBOOK_SERVICE_URL:-http://playbook:8002}
       - WAZUH_MANAGER_URL=${WAZUH_MANAGER_URL}
       - WAZUH_API_USER=${WAZUH_API_USER}
       - WAZUH_API_PASSWORD=${WAZUH_API_PASSWORD}
       - WAZUH_VERIFY_SSL=${WAZUH_VERIFY_SSL:-false}
       - WAZUH_COMMANDS_CONFIG=/app/data/wazuh_commands.json
       - AGENT_MANAGER_URL=${AGENT_MANAGER_URL:-http://agent-manager:8004}
-      - MITIGATION_PLAN_URL=${MITIGATION_PLAN_URL:-http://mitigation-plan:8001}
     volumes:
       - executor_logs:/app/logs
-    depends_on:
-      playbook:
-        condition: service_healthy
-      mitigation-plan:
-        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8003/health"]

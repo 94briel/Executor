@@ -1167,8 +1167,15 @@ class WazuhExecutor:
             playbook_variables=playbook.get("playbook_variables", {})
         )
         
-        # Set runtime variables from context
+        # Set runtime variables from context. Map caller-friendly keys
+        # (client_ip, target_user) onto the CACAO __variables__ the playbook
+        # uses, so upstream callers don't have to know CACAO's naming.
         runtime_vars = dict(context) if context else {}
+        if context:
+            if context.get("client_ip"):
+                runtime_vars["__source_ip__"] = context["client_ip"]
+            if context.get("target_user"):
+                runtime_vars["__target_user__"] = context["target_user"]
         runtime_vars["__target_agents__"] = ",".join(str(a) for a in agents)
         runtime_vars["__execution_mode__"] = "dry-run" if dry_run else "live"
         resolver.set_runtime_variables(runtime_vars)
@@ -1479,11 +1486,12 @@ class WazuhExecutor:
         # Extract command name from data or command string
         command_name = data.get("command")
         if not command_name:
-            # Try to extract from URL-style command
             if "/active-response" in command:
-                command_name = data.get("command") or "nginx-deny"
-            else:
-                command_name = command.split()[1] if " " in command else command
+                raise WazuhCommandNotFoundError(
+                    "HTTP-API active-response step has no resolved command name; "
+                    "check the playbook's variable resolution"
+                )
+            command_name = command.split()[1] if " " in command else command
         
         # Execute
         exec_result = await self.execute_active_response(

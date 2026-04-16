@@ -1,4 +1,6 @@
+import json
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import List, Dict, Any
@@ -9,6 +11,16 @@ from mitigation_plan_api.schemas.mitigation_plan_dto import get_cvss_severity
 from mitigation_plan_api.core.storage import mitigation_plans
 
 logger = logging.getLogger(__name__)
+
+
+def _load_executable_techniques() -> set:
+    path = os.getenv("WAZUH_COMMANDS_CONFIG", "/app/data/wazuh_commands.json")
+    try:
+        with open(path) as f:
+            return set(json.load(f).get("technique_commands", {}).keys())
+    except FileNotFoundError:
+        logger.warning(f"wazuh_commands.json not found at {path}; executable filter disabled")
+        return set()
 
 
 class D3FENDPlanner:
@@ -87,6 +99,17 @@ class D3FENDPlanner:
             }
             for d in defenses
         ]
+
+        executable_techniques = _load_executable_techniques()
+        if executable_techniques:
+            before = len(playbook_ready)
+            playbook_ready = [
+                d for d in playbook_ready if d["technique_id"] in executable_techniques
+            ]
+            logger.info(
+                f"Executable-defense filter: {before} -> {len(playbook_ready)} "
+                f"(techniques kept: {[d['technique_id'] for d in playbook_ready]})"
+            )
 
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         plan_id = f"playbook--{uuid.uuid4()}"
