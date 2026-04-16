@@ -22,7 +22,6 @@ class ExecutionRequest(BaseModel):
     playbook_id: str = Field(..., description="Playbook ID from Playbook Service")
     affected_agents: List[str] = Field(..., description="Target agent names (e.g. wazuh-agent1)")
     priority: ExecutionPriority = Field(default=ExecutionPriority.MEDIUM)
-    context: Optional[Dict[str, Any]] = Field(default={}, description="Additional runtime context")
 
 class PipelineExecutionRequest(BaseModel):
     """Request to run the full ANCILE pipeline: D3FEND reasoning -> CACAO playbook generation -> execution."""
@@ -30,7 +29,6 @@ class PipelineExecutionRequest(BaseModel):
     rule_level: int = Field(..., description="Wazuh rule level (0-15)")
     affected_agents: List[str] = Field(..., description="Target agent names")
     priority: ExecutionPriority = Field(default=ExecutionPriority.HIGH)
-    context: Optional[Dict[str, Any]] = Field(default={}, description="Runtime context (client_ip, etc.)")
 
 class DirectExecutionRequest(BaseModel):
     """Request to execute a command directly without a playbook."""

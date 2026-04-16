@@ -30,15 +30,13 @@ async def execute_playbook_async(execution_id: str, executor: WazuhExecutor):
         
         playbook = ex["playbook"]
         agent_names = ex["affected_agents"]
-        context = ex.get("context", {})
 
         agent_ids = await executor.resolve_agent_names_to_ids(agent_names)
 
         results = await executor.execute_playbook(
             playbook=playbook,
             agents=agent_ids,
-            dry_run=False,
-            context=context
+            dry_run=False
         )
         
         ex["steps_completed"] = results.get("steps_completed", 0)
@@ -93,7 +91,6 @@ async def create_execution(
         "affected_agents": request.affected_agents,
         "priority": request.priority.value,
         "dry_run": False,
-        "context": request.context or {},
         "status": ExecutionStatus.QUEUED.value,
         "created_at": datetime.utcnow().isoformat() + "Z",
         "start_time": None,
@@ -188,7 +185,6 @@ async def pipeline_execution(
         "affected_agents": request.affected_agents,
         "priority": request.priority.value,
         "dry_run": False,
-        "context": request.context or {},
         "status": ExecutionStatus.QUEUED.value,
         "created_at": datetime.utcnow().isoformat() + "Z",
         "start_time": None,
@@ -296,8 +292,7 @@ async def get_execution_status(
         "steps_completed": ex.get("steps_completed", 0),
         "steps_total": ex.get("steps_total", 0),
         "affected_agents": ex.get("affected_agents", ex.get("agents", [])),
-        "results": ex.get("results", ex.get("result", {})),
-        "context": ex.get("context", {})
+        "results": ex.get("results", ex.get("result", {}))
     }
 
 @router.get("/executions", tags=["Executions"])
