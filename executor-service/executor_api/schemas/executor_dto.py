@@ -11,8 +11,9 @@ class ExecutionStatus(str, Enum):
     CANCELLED = "cancelled"
 
 class ExecutionRequest(BaseModel):
-    """Request to execute a pre-built CACAO playbook."""
-    playbook: Dict[str, Any] = Field(..., description="Full CACAO v2 playbook from the Playbook Service")
+    """Request to execute a CACAO playbook. Supply either playbook_id or the full playbook object."""
+    playbook_id: Optional[str] = Field(default=None, description="ID of a playbook already stored in the Playbook Service")
+    playbook: Optional[Dict[str, Any]] = Field(default=None, description="Full CACAO v2 playbook (use instead of playbook_id)")
     affected_agents: List[str] = Field(..., description="Target agent names (e.g. wazuh-agent1)")
     context: Dict[str, Any] = Field(
         default_factory=dict,

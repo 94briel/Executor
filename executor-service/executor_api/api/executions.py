@@ -1,5 +1,6 @@
 import uuid
 import logging
+import httpx
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Query
@@ -7,6 +8,7 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Query
 from executor_api.schemas.executor_dto import ExecutionRequest, DirectExecutionRequest, ExecutionResponse, ExecutionStatus
 from executor_api.core.storage import executions
 from executor_api.core.dependencies import verify_api_key, verify_elevated_api_key, get_wazuh_executor
+from executor_api.core.config import PLAYBOOK_SERVICE_URL, DEFAULT_API_KEY
 
 from executor_api.services.wazuh_executor import WazuhExecutor, WazuhAPIError, WazuhAgentNotFoundError
 
@@ -71,13 +73,21 @@ async def create_execution(
     executor: WazuhExecutor = Depends(get_wazuh_executor),
     api_key: str = Depends(verify_api_key)
 ):
-    """
-    Execute a pre-built CACAO playbook.
+    """Execute a CACAO playbook by ID or by supplying the full object."""
+    if request.playbook:
+        playbook = request.playbook
+    elif request.playbook_id:
+        url = f"{PLAYBOOK_SERVICE_URL}/api/v1/playbooks/{request.playbook_id}"
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(url, headers={"X-API-Key": DEFAULT_API_KEY})
+        if resp.status_code == 404:
+            raise HTTPException(status_code=404, detail=f"Playbook {request.playbook_id} not found in Playbook Service")
+        if resp.status_code != 200:
+            raise HTTPException(status_code=502, detail=f"Playbook Service returned {resp.status_code}")
+        playbook = resp.json()
+    else:
+        raise HTTPException(status_code=422, detail="Provide either 'playbook_id' or 'playbook'")
 
-    The caller (typically the custom-executor-bridge) is responsible for
-    having already obtained the playbook from the Playbook Service.
-    """
-    playbook = request.playbook
     playbook_id = playbook.get("id", "unknown")
 
     execution_id = f"exec--{uuid.uuid4()}"

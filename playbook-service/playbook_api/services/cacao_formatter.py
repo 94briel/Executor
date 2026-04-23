@@ -549,7 +549,12 @@ class CACAOFormatter:
         agent_definitions = self._create_agent_definitions()
         target_definitions = self._create_target_definitions()
         playbook_variables = self._create_playbook_variables()
-        
+
+        for var in metadata.get("variables", []):
+            key = var["name"] if var["name"].startswith("__") else f"__{var['name']}__"
+            if key in playbook_variables:
+                playbook_variables[key] = playbook_variables[key].model_copy(update={"value": var["value"]})
+
         # Generate workflow steps
         workflow, start_step_id = self._build_workflow(
             defensive_techniques, 
