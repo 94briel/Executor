@@ -78,8 +78,11 @@ async def create_execution(
         playbook = request.playbook
     elif request.playbook_id:
         url = f"{PLAYBOOK_SERVICE_URL}/api/v1/playbooks/{request.playbook_id}"
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(url, headers={"X-API-Key": DEFAULT_API_KEY})
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                resp = await client.get(url, headers={"X-API-Key": DEFAULT_API_KEY})
+        except httpx.RequestError as e:
+            raise HTTPException(status_code=502, detail=f"Could not reach Playbook Service at {PLAYBOOK_SERVICE_URL}: {e}")
         if resp.status_code == 404:
             raise HTTPException(status_code=404, detail=f"Playbook {request.playbook_id} not found in Playbook Service")
         if resp.status_code != 200:
