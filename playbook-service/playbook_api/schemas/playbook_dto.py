@@ -17,7 +17,6 @@ class PlaybookGenerationRequest(BaseModel):
     """Request to generate a new playbook from defenses."""
     defenses: List[DefenseTechniqueInput] = Field(..., description="Selected defenses")
     severity: float = Field(ge=0, le=100, default=50.0, description="Severity score 0-100")
-    priority: float = Field(ge=0, le=100, default=50.0, description="Priority score 0-100")
     name: Optional[str] = Field(default=None, description="Custom playbook name")
     description: Optional[str] = Field(default=None)
     variables: Optional[List[PlaybookVariableInput]] = Field(default=[], description="Runtime variables")
@@ -41,5 +40,4 @@ class PlaybookSummary(BaseModel):
 class PlaybookUpdateRequest(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
-    priority: Optional[int] = None
     severity: Optional[int] = None

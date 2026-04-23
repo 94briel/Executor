@@ -88,7 +88,6 @@ async def create_execution(
         "playbook_name": playbook.get("name", "Unknown"),
         "playbook": playbook,
         "affected_agents": request.affected_agents,
-        "priority": request.priority.value,
         "context": request.context,
         "dry_run": False,
         "status": ExecutionStatus.QUEUED.value,
@@ -223,7 +222,6 @@ async def list_executions(
                 "execution_id": e["execution_id"],
                 "playbook_name": e.get("playbook_name", "Direct"),
                 "status": e["status"],
-                "priority": e.get("priority", "medium"),
                 "dry_run": False,
                 "created_at": e["created_at"]
             }

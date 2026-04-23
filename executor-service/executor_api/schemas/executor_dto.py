@@ -2,12 +2,6 @@ from enum import Enum
 from typing import Optional, Dict, Any, List
 from pydantic import BaseModel, Field
 
-class ExecutionPriority(str, Enum):
-    CRITICAL = "critical"
-    HIGH = "high"
-    MEDIUM = "medium"
-    LOW = "low"
-
 class ExecutionStatus(str, Enum):
     QUEUED = "queued"
     BLOCKED = "blocked"
@@ -20,7 +14,6 @@ class ExecutionRequest(BaseModel):
     """Request to execute a pre-built CACAO playbook."""
     playbook: Dict[str, Any] = Field(..., description="Full CACAO v2 playbook from the Playbook Service")
     affected_agents: List[str] = Field(..., description="Target agent names (e.g. wazuh-agent1)")
-    priority: ExecutionPriority = Field(default=ExecutionPriority.MEDIUM)
     context: Dict[str, Any] = Field(
         default_factory=dict,
         description="Runtime context for CACAO variable resolution (e.g. client_ip, target_user)",
@@ -54,3 +47,5 @@ class ExecutionStatusResponse(BaseModel):
     steps_total: int
     current_step: Optional[str] = None
     results: Dict[str, Any]
+
+

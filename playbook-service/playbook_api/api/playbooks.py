@@ -91,8 +91,6 @@ async def update_playbook(
         pb["name"] = update.name
     if update.description is not None:
         pb["description"] = update.description
-    if update.priority is not None:
-        pb["priority"] = update.priority
     if update.severity is not None:
         pb["severity"] = update.severity
     
@@ -139,7 +137,6 @@ async def generate_playbook(
         
         metadata = {
             "severity": request.severity,
-            "priority": request.priority,
             "name": request.name,
             "description": request.description
         }

@@ -322,7 +322,6 @@ class CACAOPlaybook(BaseModel):
     valid_from: Optional[str] = Field(None, description="Validity start time")
     valid_until: Optional[str] = Field(None, description="Validity end time")
     derived_from: Optional[List[str]] = Field(None, description="Parent playbook IDs")
-    priority: Optional[int] = Field(None, ge=0, le=100, description="Priority 0-100")
     severity: Optional[int] = Field(None, ge=0, le=100, description="Severity 0-100")
     impact: Optional[int] = Field(None, ge=0, le=100, description="Impact 0-100")
     labels: Optional[List[str]] = Field(None, description="Descriptive labels")
@@ -574,9 +573,7 @@ class CACAOFormatter:
             agent_definitions=agent_definitions,
             target_definitions=target_definitions,
             playbook_variables=playbook_variables,
-            priority=metadata.get("priority", 75),
             severity=metadata.get("severity", 50),
-            impact=metadata.get("impact", 60),
             labels=[
                 f"automated-response",
                 "d3fend-based",
