@@ -1,0 +1,885 @@
+openapi: 3.0.3
+info:
+  title: Attack Generator Service API
+  description: |
+    Simulates cybersecurity attacks as MITRE ATT&CK-aligned Wazuh log streams.
+    Seeds a database of ground-truth Attack Plans, decomposes each plan into a
+    temporally-synchronized blueprint of MITRE techniques, renders Wazuh-compatible
+    log events, interleaves benign noise, and emits the stream over HTTP
+    (SSE / batch / file) and to a cloud-hosted Wazuh manager via the REST `/events`
+    endpoint.
+
+    **Hierarchy:** Sub-technique → Technique → Tactic → Attack → Attack Plan
+
+    **Key workflows:**
+    1. Browse seeded attack plans (`GET /plans`)
+    2. Start a simulation in stream or batch mode (`POST /simulations`)
+    3. Consume the live SSE event stream (`GET /simulations/{id}/stream`)
+    4. Retrieve the ground-truth blueprint for the Attack Plan Recognizer (`GET /simulations/{id}/blueprint`)
+    5. Cancel a running simulation (`POST /simulations/{id}/cancel`)
+
+    **Wazuh auto-attach:** When `WAZUH_API_URL` is set in the environment, every
+    simulation automatically forwards events to the Wazuh manager's `/events` endpoint.
+    No `channels` field is required in that case.
+  version: "1.0"
+
+servers:
+  - url: http://localhost:8005
+    description: Local development
+  - url: https://executor.ancile.ready-lab.duckdns.org/attack-generator
+    description: Attack Generator server
+
+tags:
+  - name: Health
+    description: Service and MITRE index readiness checks
+  - name: Plans
+    description: Browse seeded MITRE ATT&CK attack plans
+  - name: Simulations
+    description: Start, monitor, stream, and cancel attack simulations
+
+paths:
+
+  /health:
+    get:
+      tags: [Health]
+      summary: Service health check
+      description: |
+        Returns service status plus counts of loaded MITRE techniques, tactics,
+        and Wazuh signature templates. A `200` with `status: ok` means the service
+        is fully initialised and ready to accept simulations.
+      operationId: healthCheck
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+              example:
+                status: ok
+                mitre_techniques: 740
+                mitre_tactics: 14
+                signatures: 28
+
+  /plans:
+    get:
+      tags: [Plans]
+      summary: List seeded attack plans
+      description: |
+        Returns all 7 seeded ground-truth attack plans. Each plan describes a
+        realistic multi-stage attack scenario aligned to MITRE ATT&CK, including
+        the ordered sequence of tactics, techniques, target profiles, and timing
+        parameters used by Phase A to build a SimulationBlueprint.
+      operationId: listPlans
+      responses:
+        "200":
+          description: List of attack plans
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AttackPlan"
+
+  /plans/{plan_id}:
+    get:
+      tags: [Plans]
+      summary: Get attack plan details
+      description: |
+        Returns the full attack plan including all attacks, steps, target profiles,
+        and timing parameters. Use this to inspect what a simulation will do before
+        starting it.
+
+        **Available plan IDs:**
+        - `web-bruteforce` — Recon → Credential Access → Initial Access
+        - `phishing-lateral` — Phishing → Execution → Defense Evasion → Cred Dump → Lateral Movement
+        - `web-app-compromise` — Web Exploit → Execution → Discovery → Collection → Exfiltration
+        - `insider-privesc` — Valid Accounts → Discovery → Privilege Escalation → Persistence
+        - `ransomware` — Phishing → Execution → Persistence → Defense Evasion → Impact
+        - `supply-chain-c2` — Supply Chain → Execution → C2 → Exfiltration
+        - `slow-credential-stuffing` — Recon → Credential Stuffing (low-and-slow, heavy noise)
+      operationId: getPlan
+      parameters:
+        - name: plan_id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: web-bruteforce
+      responses:
+        "200":
+          description: Attack plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttackPlan"
+        "404":
+          description: Plan not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /simulations:
+    post:
+      tags: [Simulations]
+      summary: Start a simulation
+      description: |
+        Starts a new simulation for the given plan.
+
+        **Stream mode** (`"mode": "stream"`): returns immediately with
+        `simulation_id` and the Phase A blueprint. Events are emitted in the
+        background over time according to `time_compression`. Consume them via
+        `GET /simulations/{id}/stream` (SSE).
+
+        **Batch mode** (`"mode": "batch"`): runs synchronously and returns
+        `simulation_id`, blueprint, and the full ordered `logs` array in a
+        single response. Useful for offline evaluation.
+
+        **Channels:** Optional list of output sinks. `memory` is always implicit.
+        If `WAZUH_API_URL` is set in the environment, a `wazuh_api` channel is
+        auto-attached unless explicitly disabled.
+
+        **Reproducibility:** Provide a `seed` integer to get the same blueprint
+        and emitted bytes on every run.
+      operationId: startSimulation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartRequest"
+            examples:
+              stream_minimal:
+                summary: Stream mode, Wazuh auto-attach (no channels needed)
+                value:
+                  plan_id: web-bruteforce
+                  mode: stream
+                  time_compression: 60
+                  seed: 42
+              stream_with_file:
+                summary: Stream mode with file output
+                value:
+                  plan_id: web-bruteforce
+                  mode: stream
+                  noise_density: 2.0
+                  time_compression: 60
+                  seed: 42
+                  channels:
+                    - type: file
+                      options:
+                        format: json
+                        path: ./var/out/sim.jsonl
+              batch_offline:
+                summary: Batch mode for offline evaluation
+                value:
+                  plan_id: phishing-lateral
+                  mode: batch
+                  noise_density: 3.0
+                  seed: 7
+              wazuh_disable:
+                summary: Disable Wazuh auto-attach for this simulation
+                value:
+                  plan_id: ransomware
+                  mode: stream
+                  time_compression: 120
+                  channels:
+                    - type: wazuh_api
+                      options:
+                        enabled: false
+      responses:
+        "200":
+          description: Simulation started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartResponse"
+        "400":
+          description: Invalid request (bad plan_id, bad channel spec, etc.)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+        "404":
+          description: Plan not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+    get:
+      tags: [Simulations]
+      summary: List all simulations
+      description: Returns status summaries for all simulations started since the last
+        service restart (they are held in memory, not persisted across restarts).
+      operationId: listSimulations
+      responses:
+        "200":
+          description: Simulation list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SimulationStatus"
+
+  /simulations/{sim_id}:
+    get:
+      tags: [Simulations]
+      summary: Get simulation status
+      operationId: getSimulation
+      parameters:
+        - name: sim_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Simulation status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulationStatus"
+        "404":
+          description: Simulation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /simulations/{sim_id}/blueprint:
+    get:
+      tags: [Simulations]
+      summary: Get Phase A blueprint (ground truth)
+      description: |
+        Returns the SimulationBlueprint produced by Phase A. This is the
+        unambiguous ground truth consumed by the Attack Plan Recognizer: a
+        fully ordered list of scheduled attack steps with planned timestamps,
+        MITRE technique/tactic IDs, and target context.
+
+        The blueprint is identical for the same `plan_id` + `seed` regardless
+        of when the simulation runs.
+      operationId: getBlueprint
+      parameters:
+        - name: sim_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Phase A blueprint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulationBlueprint"
+        "404":
+          description: Simulation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /simulations/{sim_id}/logs:
+    get:
+      tags: [Simulations]
+      summary: Get emitted logs
+      description: |
+        Returns the logs emitted so far for this simulation (both attack events
+        and interleaved noise). Ordered by emission timestamp.
+
+        Use `format=text` for human-readable syslog-style lines. Use `format=json`
+        (default) for the full `LogEvent` objects.
+      operationId: getSimulationLogs
+      parameters:
+        - name: sim_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [json, text]
+            default: json
+          description: Response format for log entries
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 500
+            minimum: 1
+            maximum: 10000
+          description: Maximum number of log entries to return
+      responses:
+        "200":
+          description: Emitted log entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogsResponse"
+        "404":
+          description: Simulation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /simulations/{sim_id}/cancel:
+    post:
+      tags: [Simulations]
+      summary: Cancel a running simulation
+      description: |
+        Cancels a stream-mode simulation that is still running. The background
+        task is stopped and the SSE stream receives an `end` event. No-op for
+        simulations that have already finished.
+      operationId: cancelSimulation
+      parameters:
+        - name: sim_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Simulation cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cancelled:
+                    type: string
+                    format: uuid
+        "404":
+          description: Simulation not running (already finished or not found)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /simulations/{sim_id}/stream:
+    get:
+      tags: [Simulations]
+      summary: Live SSE event stream
+      description: |
+        Server-Sent Events stream for a running stream-mode simulation.
+        Connect with `curl -N` or an `EventSource` in the browser.
+
+        **Event types:**
+        - `log` — an emitted log event (attack or noise); `data` is a JSON object
+          with `kind`, `mitre_technique`, `mitre_tactic`, and `formatted`
+        - `ping` — keepalive sent every 30 s when idle; `data` is `"1"`
+        - `end` — simulation complete or cancelled; `data` is `"completed"`
+
+        The connection closes after the `end` event.
+
+        **Example consumption:**
+        ```
+        curl -N http://localhost:8088/simulations/<id>/stream
+        ```
+      operationId: streamSimulation
+      parameters:
+        - name: sim_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              examples:
+                log_event:
+                  summary: Attack log event
+                  value: |
+                    event: log
+                    data: {"kind":"attack","mitre_technique":"T1110.001","mitre_tactic":"TA0006","formatted":"{\"timestamp\":\"2026-05-08T10:12:33Z\",\"src_ip\":\"10.0.0.7\",\"event_type\":\"auth.failure\"}"}
+
+                noise_event:
+                  summary: Noise (benign) event
+                  value: |
+                    event: log
+                    data: {"kind":"noise","mitre_technique":null,"mitre_tactic":null,"formatted":"{\"timestamp\":\"2026-05-08T10:12:34Z\",\"src_ip\":\"10.0.0.5\",\"event_type\":\"http.request\"}"}
+
+                ping:
+                  summary: Keepalive ping
+                  value: |
+                    event: ping
+                    data: 1
+
+                end:
+                  summary: Stream complete
+                  value: |
+                    event: end
+                    data: completed
+        "404":
+          description: Simulation not running (or already finished)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+components:
+  schemas:
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok]
+          example: ok
+        mitre_techniques:
+          type: integer
+          description: Number of MITRE ATT&CK techniques loaded
+          example: 740
+        mitre_tactics:
+          type: integer
+          description: Number of MITRE ATT&CK tactics loaded
+          example: 14
+        signatures:
+          type: integer
+          description: Total number of Wazuh log-generation templates loaded
+          example: 28
+
+    ErrorDetail:
+      type: object
+      properties:
+        detail:
+          type: string
+          example: "plan 'unknown-plan' not found"
+
+    # ── Channel ──────────────────────────────────────────────────────────────
+
+    ChannelIn:
+      type: object
+      required: [type]
+      description: |
+        Output channel specification. The `memory` channel is always implicitly
+        active and does not need to be listed.
+      properties:
+        type:
+          type: string
+          enum: [memory, file, syslog, wazuh_api]
+          description: |
+            - `memory` — in-process queue backing `/stream` and `/logs`
+            - `file` — append-only JSONL or text file on the local filesystem
+            - `syslog` — RFC 3164 UDP/TCP socket (fallback for non-Coolify deployments)
+            - `wazuh_api` — Wazuh Manager REST `/events` endpoint (recommended for Coolify)
+        options:
+          type: object
+          additionalProperties: true
+          description: |
+            Channel-specific options. Common fields:
+
+            **file:** `format` (json|text), `path` (file path, `{id}` is substituted)
+
+            **syslog:** `format` (json|text), `host`, `port` (int), `proto` (udp|tcp)
+
+            **wazuh_api:** `format` (json), `url` (overrides env), `username`,
+            `password`, `verify_ssl` (bool), `enabled` (false to suppress auto-attach)
+          example:
+            format: json
+            path: ./var/out/sim.jsonl
+
+    # ── Start / Response ──────────────────────────────────────────────────────
+
+    StartRequest:
+      type: object
+      required: [plan_id]
+      properties:
+        plan_id:
+          type: string
+          description: |
+            ID of the seeded attack plan to simulate.
+            Use `GET /plans` to list available IDs.
+          example: web-bruteforce
+        mode:
+          type: string
+          enum: [stream, batch]
+          default: stream
+          description: |
+            - `stream` — emits events in real-time over the SSE endpoint; returns
+              immediately with `simulation_id` and `blueprint`
+            - `batch` — runs synchronously; returns all `logs` in the response body
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChannelIn"
+          default: []
+          description: |
+            Optional output sinks. `memory` is always implicit. `wazuh_api` is
+            auto-attached when `WAZUH_API_URL` is set in the environment.
+        noise_density:
+          type: number
+          format: float
+          default: 2.0
+          minimum: 0.0
+          description: Average number of benign noise events inserted per attack event.
+        time_compression:
+          type: number
+          format: float
+          default: 60.0
+          minimum: 1.0
+          description: |
+            Divides inter-event dwell times. `60` means a 1-minute gap becomes
+            1 second in real time. Only affects stream mode.
+        seed:
+          type: integer
+          nullable: true
+          default: null
+          description: |
+            Random seed for deterministic blueprint generation and event rendering.
+            Same `plan_id` + `seed` always produces identical output.
+          example: 42
+
+    StartResponse:
+      type: object
+      properties:
+        simulation_id:
+          type: string
+          format: uuid
+          description: Unique identifier for this simulation run.
+        blueprint:
+          $ref: "#/components/schemas/SimulationBlueprint"
+        logs:
+          type: array
+          nullable: true
+          description: |
+            Present only in `batch` mode. Full ordered list of emitted LogEvents
+            (attack + noise), sorted by timestamp.
+          items:
+            $ref: "#/components/schemas/LogEvent"
+
+    # ── Simulation status ─────────────────────────────────────────────────────
+
+    SimulationStatus:
+      type: object
+      properties:
+        simulation_id:
+          type: string
+          format: uuid
+        plan_id:
+          type: string
+          example: web-bruteforce
+        mode:
+          type: string
+          enum: [stream, batch]
+        state:
+          type: string
+          enum: [running, completed, cancelled, failed]
+        emitted_count:
+          type: integer
+          description: Number of log events emitted so far (attack + noise).
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    LogsResponse:
+      type: object
+      properties:
+        simulation_id:
+          type: string
+          format: uuid
+        format:
+          type: string
+          enum: [json, text]
+        count:
+          type: integer
+        logs:
+          type: array
+          description: |
+            In `json` format: array of LogEvent objects.
+            In `text` format: array of formatted strings.
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/LogEvent"
+              - type: string
+
+    # ── Blueprint ─────────────────────────────────────────────────────────────
+
+    SimulationBlueprint:
+      type: object
+      description: |
+        Phase A artifact. The complete, ordered list of attack steps scheduled
+        by the mapper before any emission occurs. This is the ground truth
+        delivered to the Attack Plan Recognizer.
+      properties:
+        simulation_id:
+          type: string
+          format: uuid
+        plan_id:
+          type: string
+          example: web-bruteforce
+        plan_name:
+          type: string
+          example: Web Brute-Force Account Takeover
+        objective:
+          type: string
+          example: Gain initial access via credential stuffing then authenticate successfully
+        seed:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        scheduled_steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScheduledStep"
+
+    ScheduledStep:
+      type: object
+      description: One planned attack event within the blueprint timeline.
+      properties:
+        planned_ts:
+          type: string
+          format: date-time
+          description: Wall-clock time at which this event is scheduled to fire (pre-compression).
+        attack_id:
+          type: string
+          description: ID of the parent Attack within the plan.
+          example: bruteforce-01
+        tactic_id:
+          type: string
+          description: MITRE ATT&CK tactic ID (e.g. TA0006).
+          example: TA0006
+        technique_id:
+          type: string
+          description: MITRE ATT&CK technique ID (e.g. T1110).
+          example: T1110
+        sub_technique_id:
+          type: string
+          nullable: true
+          description: MITRE ATT&CK sub-technique ID if applicable (e.g. T1110.001).
+          example: T1110.001
+        signature_key:
+          type: string
+          description: Key of the Wazuh log template selected for this step.
+          example: web_login_401
+        target:
+          $ref: "#/components/schemas/TargetContext"
+        extras:
+          type: object
+          additionalProperties: true
+          description: Optional extra fields injected into log placeholders.
+
+    TargetContext:
+      type: object
+      description: Concrete network/host values resolved for a scheduled step.
+      properties:
+        src_ip:
+          type: string
+          format: ipv4
+          example: 10.0.1.42
+        dst_ip:
+          type: string
+          format: ipv4
+          example: 10.0.0.1
+        user:
+          type: string
+          example: alice
+        host:
+          type: string
+          example: web-01
+        app:
+          type: string
+          example: ancile-app
+
+    # ── Log event ─────────────────────────────────────────────────────────────
+
+    LogEvent:
+      type: object
+      description: |
+        Canonical internal log event emitted by Phase B. This is the Wazuh-friendly
+        JSON record that is forwarded to the manager's `/events` endpoint.
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        src_ip:
+          type: string
+          format: ipv4
+          example: 10.0.1.42
+        dst_ip:
+          type: string
+          format: ipv4
+          example: 10.0.0.1
+        user:
+          type: string
+          example: alice
+        host:
+          type: string
+          example: web-01
+        event_type:
+          type: string
+          description: Dot-separated event category (e.g. `auth.failure`, `email.open`).
+          example: auth.failure
+        message:
+          type: string
+          example: "POST /auth/log_in -> 401 for user=alice"
+        mitre_technique:
+          type: string
+          nullable: true
+          description: MITRE technique or sub-technique ID. Null for noise events.
+          example: T1110.001
+        mitre_tactic:
+          type: string
+          nullable: true
+          description: MITRE tactic ID. Null for noise events.
+          example: TA0006
+        sub_technique:
+          type: string
+          nullable: true
+          example: T1110.001
+        simulation_id:
+          type: string
+          format: uuid
+        plan_id:
+          type: string
+          example: web-bruteforce
+        kind:
+          type: string
+          enum: [attack, noise]
+          description: "`attack` for MITRE-aligned events; `noise` for benign background traffic."
+        fields:
+          type: object
+          additionalProperties: true
+          description: Additional template-rendered fields specific to the technique.
+
+    # ── Plan hierarchy ────────────────────────────────────────────────────────
+
+    AttackPlan:
+      type: object
+      description: |
+        Top-level attack scenario. Contains one or more `Attack` objects executed
+        in sequence. Phase A decomposes this into a `SimulationBlueprint`.
+      properties:
+        id:
+          type: string
+          example: web-bruteforce
+        name:
+          type: string
+          example: Web Brute-Force Account Takeover
+        objective:
+          type: string
+          example: Gain initial access via credential stuffing then authenticate successfully
+        cadence_seconds_between_attacks:
+          type: number
+          format: float
+          description: Simulated pause between attacks within the plan (seconds).
+          example: 600.0
+        attacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attack"
+
+    Attack:
+      type: object
+      description: A named sub-scenario within an AttackPlan, with its own target profile.
+      properties:
+        id:
+          type: string
+          example: bruteforce-01
+        name:
+          type: string
+          example: Credential Stuffing
+        description:
+          type: string
+        target:
+          $ref: "#/components/schemas/TargetProfile"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttackStep"
+
+    AttackStep:
+      type: object
+      description: |
+        One tactic/technique execution stage. Phase A repeats this step
+        `rand(repeat_min, repeat_max)` times, then advances the timeline by
+        a jittered dwell duration.
+      properties:
+        tactic_id:
+          type: string
+          description: MITRE ATT&CK tactic ID.
+          example: TA0006
+        technique_id:
+          type: string
+          description: MITRE ATT&CK technique ID.
+          example: T1110
+        sub_technique_id:
+          type: string
+          nullable: true
+          description: Optional sub-technique (takes precedence for signature lookup).
+          example: T1110.001
+        dwell_seconds_min:
+          type: number
+          format: float
+          description: Minimum pause after this step's repetitions complete (simulated seconds).
+          example: 30.0
+        dwell_seconds_max:
+          type: number
+          format: float
+          description: Maximum pause after this step's repetitions complete (simulated seconds).
+          example: 120.0
+        intra_step_seconds:
+          type: number
+          format: float
+          description: Pause between individual repetitions of this step (simulated seconds).
+          example: 2.0
+        repeat_min:
+          type: integer
+          description: Minimum number of times to emit this step.
+          example: 1
+        repeat_max:
+          type: integer
+          description: Maximum number of times to emit this step.
+          example: 5
+
+    TargetProfile:
+      type: object
+      description: Network/host configuration for an Attack. Phase A samples concrete
+        values from these pools to populate each ScheduledStep's TargetContext.
+      properties:
+        src_ip_pool:
+          type: array
+          items:
+            type: string
+            format: ipv4
+          description: Pool of source IPs to randomly assign to events.
+          example: ["10.0.1.42", "10.0.1.43"]
+        dst_ip:
+          type: string
+          format: ipv4
+          description: Target IP (fixed for all events in this attack).
+          example: 10.0.0.1
+        user_pool:
+          type: array
+          items:
+            type: string
+          description: Pool of usernames to randomly assign to events.
+          example: ["alice", "bob", "carol"]
+        host:
+          type: string
+          description: Target hostname.
+          example: web-01
+        app:
+          type: string
+          description: Application identifier injected into log templates.
+          example: ancile-app

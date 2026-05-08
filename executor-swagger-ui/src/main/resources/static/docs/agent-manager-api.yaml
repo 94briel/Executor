@@ -16,6 +16,8 @@ info:
 servers:
   - url: http://localhost:8004
     description: Local development
+  - url: https://executor.ancile.ready-lab.duckdns.org/agent-manager
+    description: Agent Manager server
 tags:
   - name: Health
     description: Service and Wazuh connectivity checks

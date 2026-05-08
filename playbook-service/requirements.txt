@@ -5,3 +5,6 @@ pydantic>=2.5.0,<3.0.0
 
 # for OpenAPI spec loading
 PyYAML>=6.0.0
+
+# for parsing the D3FEND OWL ontology and JSON-LD requests
+rdflib>=7.0.0

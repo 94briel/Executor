@@ -33,4 +33,13 @@ public class SwaggerConfig {
                 .pathsToMatch("/agent-manager/**")
                 .build();
     }
+
+    @Bean
+    public GroupedOpenApi attackGeneratorServices() {
+        return GroupedOpenApi.builder()
+                .group("Attack Generator Services")
+                .addOpenApiCustomizer(openApi -> openApi.setServers(null))
+                .pathsToMatch("/attack-generator/**")
+                .build();
+    }
 }

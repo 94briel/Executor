@@ -13,21 +13,49 @@ components:
       in: header
       name: X-API-Key
   schemas:
-    DefenseTechniqueInput:
+    D3FENDActionInstance:
       type: object
       required:
-        - technique_id
-        - name
+        - "@type"
+      description: |
+        A JSON-LD NamedIndividual of a D3FEND mitigation class. The `@type`
+        must resolve (against the bundled D3FEND OWL ontology) to a class
+        annotated with a `d3fend-id`.
       properties:
-        technique_id:
+        "@type":
           type: string
-        name:
+          description: D3FEND OWL class URI (compact form like `d3f:NetworkIsolation` or full IRI)
+          example: "d3f:NetworkIsolation"
+        "@id":
           type: string
-        category:
+          description: Optional instance identifier
+          example: "ancile:action-1"
+        "rdfs:label":
           type: string
-          default: "Harden"
-        description:
+          description: Optional human-readable label
+        "rdfs:comment":
           type: string
+          description: Optional free-text description
+    D3FENDJSONLDDocument:
+      type: object
+      required:
+        - "@graph"
+      description: JSON-LD document carrying a `@graph` of D3FEND mitigation action instances.
+      properties:
+        "@context":
+          oneOf:
+            - type: object
+              additionalProperties:
+                type: string
+            - type: string
+            - type: array
+              items: {}
+          description: JSON-LD context (object, IRI string, or array)
+        "@graph":
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/D3FENDActionInstance'
     PlaybookVariableInput:
       type: object
       required:
@@ -48,17 +76,19 @@ components:
       required:
         - defenses
       properties:
-        attack_id:
-          type: string
-          description: "MITRE ATT&CK technique ID (Optional if removed)"
         defenses:
-          type: array
-          items:
-            $ref: '#/components/schemas/DefenseTechniqueInput'
+          description: |
+            JSON-LD document (with `@context`/`@graph`) or a bare list of
+            D3FEND mitigation action instances. Each instance must declare
+            an `@type` resolvable to a D3FEND OWL class annotated with a
+            `d3fend-id`.
+          oneOf:
+            - $ref: '#/components/schemas/D3FENDJSONLDDocument'
+            - type: array
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/D3FENDActionInstance'
         severity:
-          type: number
-          default: 50.0
-        priority:
           type: number
           default: 50.0
         name:
@@ -70,32 +100,47 @@ components:
           items:
             $ref: '#/components/schemas/PlaybookVariableInput'
       examples:
-        brute_force:
-          summary: "Brute force — block attacking IP"
+        brute_force_t1110_001:
+          summary: "Brute Force / Password Guessing (T1110.001) — 7 D3FEND defenses as JSON-LD"
           value:
             defenses:
-              - technique_id: "D3-FWRL"
-                name: "Firewall Rule Modification"
-                category: "Harden"
-                description: "Block the attacking IP at the firewall"
+              "@context":
+                d3f:    "http://d3fend.mitre.org/ontologies/d3fend.owl#"
+                rdfs:   "http://www.w3.org/2000/01/rdf-schema#"
+                ancile: "https://ancile.example/ns#"
+              "@graph":
+                - "@id": "ancile:a1"
+                  "@type": "d3f:InboundTrafficFiltering"
+                  "rdfs:label": "Block attacker IP at L7"
+                - "@id": "ancile:a2"
+                  "@type": "d3f:AuthenticationEventThresholding"
+                  "rdfs:label": "Block IP after N failed logins"
+                - "@id": "ancile:a3"
+                  "@type": "d3f:NetworkIsolation"
+                  "rdfs:label": "Quarantine attacker host"
+                - "@id": "ancile:a4"
+                  "@type": "d3f:ProcessSuspension"
+                  "rdfs:label": "Disable suspicious account"
+                - "@id": "ancile:a5"
+                  "@type": "d3f:OutboundTrafficFiltering"
+                  "rdfs:label": "Null-route attacker IP"
+                - "@id": "ancile:a6"
+                  "@type": "d3f:RestoreDiskImage"
+                  "rdfs:label": "Restart compromised container"
+                - "@id": "ancile:a7"
+                  "@type": "d3f:AuthenticationCacheInvalidation"
+                  "rdfs:label": "Invalidate cached creds"
             severity: 75
-            priority: 80
-            name: "Brute Force Response Playbook"
-            description: "Automated response to SSH brute force attacks"
-        container_restart:
-          summary: "Container compromise — restore from snapshot"
-          value:
-            defenses:
-              - technique_id: "D3-RFS"
-                name: "Restore from Snapshot"
-                category: "Restore"
-                description: "Restart the compromised container to its clean image state"
-            severity: 80
-            priority: 85
-            name: "Container Restore Playbook"
-            description: "Restart a compromised Docker container via active response"
+            name: "Brute Force (T1110.001) Response Playbook"
+            description: "Automated response generated from D3FEND JSON-LD instances"
             variables:
-              - name: "container_name"
+              - name: "source_ip"
+                value: "203.0.113.42"
+                var_type: "ipv4-addr"
+              - name: "target_user"
+                value: "admin"
+                var_type: "string"
+              - name: "target_agents"
                 value: "wazuh-agent1"
                 var_type: "string"
     PlaybookValidationRequest:

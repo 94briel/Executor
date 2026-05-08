@@ -11,7 +11,7 @@ from playbook_api.schemas.playbook_dto import (
     PlaybookUpdateRequest
 )
 from playbook_api.core.storage import playbooks
-from playbook_api.core.dependencies import verify_api_key, formatter
+from playbook_api.core.dependencies import verify_api_key, formatter, d3fend_resolver
 
 from playbook_api.services.cacao_formatter import CACAOFormatter
 
@@ -119,22 +119,33 @@ async def generate_playbook(
     api_key: str = Depends(verify_api_key)
 ):
     """
-    Generate a CACAO playbook from defensive techniques.
-    Converts D3FEND techniques into executable workflow steps.
+    Generate a CACAO playbook from a JSON-LD set of D3FEND mitigation action
+    instances. Each instance must declare an ``@type`` corresponding to a
+    D3FEND OWL class (e.g. ``d3f:NetworkIsolation``). The resolver maps every
+    class URI to its canonical ``d3fend-id`` via the bundled ontology, so the
+    downstream CACAO formatter remains agnostic of the input serialisation.
     """
     try:
-        logger.info(f"Generating playbook")
-        
-        defenses = [
-            {
-                "technique_id": d.technique_id,
-                "name": d.name,
-                "category": d.category,
-                "description": d.description
-            }
-            for d in request.defenses
-        ]
-        
+        logger.info("Generating playbook from D3FEND JSON-LD payload")
+
+        # request.defenses is parsed by pydantic into either a JSON-LD doc
+        # (D3FENDJSONLDDocument) or a list of action instances. The resolver
+        # accepts the raw dict/list form, so dump back to plain Python.
+        if hasattr(request.defenses, "model_dump"):
+            defenses_payload = request.defenses.model_dump(by_alias=True, exclude_none=True)
+        elif isinstance(request.defenses, list):
+            defenses_payload = [
+                d.model_dump(by_alias=True, exclude_none=True) if hasattr(d, "model_dump") else d
+                for d in request.defenses
+            ]
+        else:
+            defenses_payload = request.defenses
+
+        try:
+            defenses = d3fend_resolver.resolve(defenses_payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
         metadata = {
             "severity": request.severity,
             "name": request.name,
@@ -169,6 +180,8 @@ async def generate_playbook(
 
         return playbook_dict
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error generating playbook: {e}")
         raise HTTPException(status_code=500, detail=str(e))
